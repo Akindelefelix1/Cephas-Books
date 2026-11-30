@@ -1,28 +1,28 @@
-type PaymentTerm = { label: string; days: number };
+import type { InvoicePaymentTerm } from '@/utils/invoice-payment-terms';
 
-const presets: PaymentTerm[] = [
-  { label: 'Due on Receipt', days: 0 },
-  { label: 'Cash on Delivery (COD)', days: 0 },
-  { label: 'Cash in Advance (CIA)', days: 0 },
-  { label: 'Net 7', days: 7 },
-  { label: 'Net 15', days: 15 },
-  { label: 'Net 30', days: 30 },
-  { label: 'Net 45', days: 45 },
-  { label: 'Net 60', days: 60 },
-  { label: 'Net 90', days: 90 },
-  { label: '1/10 Net 30', days: 30 },
-  { label: '2/10 Net 30', days: 30 },
-  { label: '2/15 Net 45', days: 45 },
+const presets: InvoicePaymentTerm[] = [
+  { label: 'Due on Receipt', days: 0, custom: false },
+  { label: 'Cash on Delivery (COD)', days: 0, custom: false },
+  { label: 'Cash in Advance (CIA)', days: 0, custom: false },
+  { label: 'Net 7', days: 7, custom: false },
+  { label: 'Net 15', days: 15, custom: false },
+  { label: 'Net 30', days: 30, custom: false },
+  { label: 'Net 45', days: 45, custom: false },
+  { label: 'Net 60', days: 60, custom: false },
+  { label: 'Net 90', days: 90, custom: false },
+  { label: '1/10 Net 30', days: 30, custom: false },
+  { label: '2/10 Net 30', days: 30, custom: false },
+  { label: '2/15 Net 45', days: 45, custom: false },
 ];
 
 export function InvoicePaymentTermsField({
   value,
   onChange,
 }: {
-  value: PaymentTerm;
-  onChange: (term: PaymentTerm) => void;
+  value: InvoicePaymentTerm;
+  onChange: (term: InvoicePaymentTerm) => void;
 }) {
-  const isPreset = presets.some((term) => term.label === value.label);
+  const isPreset = !value.custom && presets.some((term) => term.label === value.label);
   return (
     <div className="invoice-payment-terms full">
       <label>
@@ -32,7 +32,7 @@ export function InvoicePaymentTermsField({
           value={isPreset ? value.label : 'CUSTOM'}
           onChange={(event) => {
             const preset = presets.find((term) => term.label === event.target.value);
-            onChange(preset ?? { label: '', days: value.days });
+            onChange(preset ?? { label: '', days: value.days, custom: true });
           }}
         >
           <optgroup label="Immediate payment">

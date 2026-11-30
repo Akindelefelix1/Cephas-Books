@@ -18,7 +18,10 @@ import { getDefaultCurrency } from '@/utils/currency';
 import { getOfflineQueue, isWorkingOffline } from '@/services/offline';
 import { PaymentTermsField } from '@/components/ui/PaymentTermsField';
 import { InvoicePaymentTermsField } from '@/components/ui/InvoicePaymentTermsField';
-import { invoicePaymentTermForDays } from '@/utils/invoice-payment-terms';
+import {
+  invoicePaymentTermForDays,
+  invoicePaymentTermsLabel,
+} from '@/utils/invoice-payment-terms';
 import { operationsApi, type TaxRate } from '@/services/operations';
 import { formatBusinessDate, formatBusinessDateTime } from '@/utils/financial-configuration';
 import { addDaysToDateInput, receivableAgeingLabel, receivableAgeingPeriod, RECEIVABLE_AGEING_PERIODS, todayDateInput } from '@/utils/payment-terms';
@@ -1015,7 +1018,13 @@ function CustomerHistoryModal({
         currency: typeof data.currency === 'string' ? data.currency : getDefaultCurrency(),
         issueDate: data.issueDate,
         dueDate: data.dueDate,
-        paymentTerms: typeof data.paymentTerms === 'string' ? data.paymentTerms : `Net ${inferredTermsDays}`,
+        paymentTerms: typeof data.paymentTerms === 'string'
+          ? data.paymentTerms
+          : invoicePaymentTermsLabel({
+              paymentTermsDays: inferredTermsDays,
+              issueDate: data.issueDate,
+              dueDate: data.dueDate,
+            }),
         paymentTermsDays: typeof data.paymentTermsDays === 'number' ? data.paymentTermsDays : inferredTermsDays,
         subtotal: String(totals.subtotal),
         taxTotal: String(totals.taxTotal),
@@ -1214,7 +1223,7 @@ function InvoicePaper({ invoice }: { invoice: Invoice }) {
     invoice.items?.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitPrice), 0) ??
     Number(invoice.subtotal);
   const companyName = invoice.organization?.name || 'Cephas Books';
-  const terms = invoice.paymentTerms || `Net ${invoice.paymentTermsDays}`;
+  const terms = invoicePaymentTermsLabel(invoice);
   return (
     <article className="invoice-paper" id="invoice-paper">
       <div className="invoice-paper__accent" aria-hidden="true" />
@@ -1368,11 +1377,11 @@ function printInvoice(invoice: Invoice) {
     .map((part) => part[0])
     .join('')
     .toUpperCase();
-  const terms = invoice.paymentTerms || `Net ${invoice.paymentTermsDays}`;
+  const terms = invoicePaymentTermsLabel(invoice);
   const subtotal =
     invoice.items?.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitPrice), 0) ??
     Number(invoice.subtotal);
-  const fallback = `<article class="invoice-paper"><div class="invoice-paper__accent"></div><div class="invoice-paper__content"><header class="invoice-paper__header"><div class="invoice-paper__brand"><div class="invoice-paper__logo">${safe(initials)}</div><strong>${safe(company)}</strong><span>Professional accounting made simple</span></div><h1>Invoice</h1></header><section class="invoice-paper__parties"><div><b>Bill to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.customer.companyName || invoice.customer.email || 'Valued customer')}</span><span>${safe(invoice.customer.billingAddress)}</span></div><div><b>Ship to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.shippingAddress || invoice.customer.billingAddress || invoice.customer.email || 'As agreed')}</span></div><div class="invoice-paper__details"><b>Details</b><span>Invoice # <strong>${safe(invoice.number)}</strong></span><span>Invoice date <strong>${safe(day(invoice.issueDate))}</strong></span><span>Terms <strong>${safe(invoice.paymentTerms || `Net ${terms}`)}</strong></span><span>Due date <strong>${safe(day(invoice.dueDate))}</strong></span></div></section><table><thead><tr><th>Product/service</th><th>Description</th><th>Quantity/hrs</th><th>Rate</th><th>Sales value</th><th>Tax</th><th>Line total</th></tr></thead><tbody>${(invoice.items || []).map((item) => { const base = Number(item.quantity) * Number(item.unitPrice); const tax = Number(item.taxAmount ?? Math.max(Number(item.lineTotal || base) - base, 0)); const line = Number(item.lineTotal || base + tax); return `<tr><td>${safe(item.name)}</td><td>${safe(item.description)}</td><td>${safe(item.quantity)}</td><td>${safe(cash(String(item.unitPrice), invoice.currency))}</td><td>${safe(cash(String(base), invoice.currency))}</td><td>${safe(`${item.taxName || 'Tax'}${Number(item.taxRate || 0) ? ` (${Number(item.taxRate)}%)` : ''}: ${cash(String(tax), invoice.currency)}`)}</td><td>${safe(cash(String(line), invoice.currency))}</td></tr>`; }).join('')}</tbody></table><footer class="invoice-paper__footer"><div class="invoice-paper__message"><b>Customer message</b><strong>Hello!</strong><p>${safe(invoice.notes || `Thank you for your business. Please remit this invoice by ${day(invoice.dueDate)}.`)}</p></div><div class="invoice-paper__totals"><span>Subtotal <b>${safe(cash(String(subtotal), invoice.currency))}</b></span><span>Sales tax <b>${safe(cash(invoice.taxTotal, invoice.currency))}</b></span><span>Shipping <b>${safe(cash(invoice.shippingAmount || '0', invoice.currency))}</b></span><strong>Total <b>${safe(cash(invoice.total, invoice.currency))}</b></strong></div></footer><div class="invoice-paper__bottom-line"></div></div></article>`;
+  const fallback = `<article class="invoice-paper"><div class="invoice-paper__accent"></div><div class="invoice-paper__content"><header class="invoice-paper__header"><div class="invoice-paper__brand"><div class="invoice-paper__logo">${safe(initials)}</div><strong>${safe(company)}</strong><span>Professional accounting made simple</span></div><h1>Invoice</h1></header><section class="invoice-paper__parties"><div><b>Bill to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.customer.companyName || invoice.customer.email || 'Valued customer')}</span><span>${safe(invoice.customer.billingAddress)}</span></div><div><b>Ship to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.shippingAddress || invoice.customer.billingAddress || invoice.customer.email || 'As agreed')}</span></div><div class="invoice-paper__details"><b>Details</b><span>Invoice # <strong>${safe(invoice.number)}</strong></span><span>Invoice date <strong>${safe(day(invoice.issueDate))}</strong></span><span>Terms <strong>${safe(terms)}</strong></span><span>Due date <strong>${safe(day(invoice.dueDate))}</strong></span></div></section><table><thead><tr><th>Product/service</th><th>Description</th><th>Quantity/hrs</th><th>Rate</th><th>Sales value</th><th>Tax</th><th>Line total</th></tr></thead><tbody>${(invoice.items || []).map((item) => { const base = Number(item.quantity) * Number(item.unitPrice); const tax = Number(item.taxAmount ?? Math.max(Number(item.lineTotal || base) - base, 0)); const line = Number(item.lineTotal || base + tax); return `<tr><td>${safe(item.name)}</td><td>${safe(item.description)}</td><td>${safe(item.quantity)}</td><td>${safe(cash(String(item.unitPrice), invoice.currency))}</td><td>${safe(cash(String(base), invoice.currency))}</td><td>${safe(`${item.taxName || 'Tax'}${Number(item.taxRate || 0) ? ` (${Number(item.taxRate)}%)` : ''}: ${cash(String(tax), invoice.currency)}`)}</td><td>${safe(cash(String(line), invoice.currency))}</td></tr>`; }).join('')}</tbody></table><footer class="invoice-paper__footer"><div class="invoice-paper__message"><b>Customer message</b><strong>Hello!</strong><p>${safe(invoice.notes || `Thank you for your business. Please remit this invoice by ${day(invoice.dueDate)}.`)}</p></div><div class="invoice-paper__totals"><span>Subtotal <b>${safe(cash(String(subtotal), invoice.currency))}</b></span><span>Sales tax <b>${safe(cash(invoice.taxTotal, invoice.currency))}</b></span><span>Shipping <b>${safe(cash(invoice.shippingAmount || '0', invoice.currency))}</b></span><strong>Total <b>${safe(cash(invoice.total, invoice.currency))}</strong></div></footer><div class="invoice-paper__bottom-line"></div></div></article>`;
   popup.document.write(
     `<html><head><title>Invoice ${invoice.number}</title><style>${invoicePrintCss}</style></head><body>${source?.outerHTML || fallback}<script>window.onload=()=>window.print()</script></body></html>`,
   );
