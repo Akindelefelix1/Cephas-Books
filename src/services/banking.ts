@@ -3,6 +3,14 @@ import { authorizedRequest } from './auth';
 export type AccountType = 'CURRENT' | 'SAVINGS' | 'CASH' | 'CREDIT_CARD' | 'OTHER';
 export type TransactionType = 'MONEY_IN' | 'MONEY_OUT';
 export type ReconciliationStatus = 'UNRECONCILED' | 'RECONCILED' | 'EXCLUDED';
+export interface BankTransactionImport {
+  transactionDate: string;
+  name: string;
+  description: string;
+  reference?: string;
+  type: TransactionType;
+  amount: number;
+}
 export interface BankAccount {
   id: string;
   name: string;
@@ -169,6 +177,11 @@ export const bankingApi = {
     authorizedRequest<{ imported: number }>('/banking/transactions/import', {
       method: 'POST',
       body: JSON.stringify({ bankAccountId, csv }),
+    }),
+  importTransactions: (bankAccountId: string, transactions: BankTransactionImport[]) =>
+    authorizedRequest<{ imported: number }>('/banking/transactions/import', {
+      method: 'POST',
+      body: JSON.stringify({ bankAccountId, transactions }),
     }),
   exportCsv: (filters: TransactionFilters = {}) =>
     authorizedRequest<{ filename: string; csv: string }>(

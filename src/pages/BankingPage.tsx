@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type Dispatch,
   type FormEvent,
@@ -17,12 +18,21 @@ import { formatBusinessDate, formatBusinessDateTime } from '@/utils/financial-co
 import {
   bankingApi,
   type BankAccount,
+  type BankTransactionImport,
   type BankingSummary,
   type BankTransaction,
   type ReconciliationStatus,
   type TransactionFilters,
 } from '@/services/banking';
 import { confirmAction, downloadText } from '@/utils/actions';
+import {
+  guessBankCsvMapping,
+  MAX_BANK_IMPORT_FILE_SIZE,
+  parseBankCsv,
+  previewBankCsv,
+  type BankCsvMapping,
+  type ParsedBankCsv,
+} from '@/utils/bank-csv';
 
 type View = 'banking' | 'transactions' | 'reconciliation';
 const money = (value: string | number, currency = 'NGN') =>
@@ -32,6 +42,11 @@ const money = (value: string | number, currency = 'NGN') =>
 const date = (value: string) => formatBusinessDate(value);
 const errorMessage = (error: unknown) =>
   error instanceof ApiError || error instanceof Error ? error.message : 'Something went wrong.';
+const isQueuedOffline = (result: unknown): result is { queuedOffline: true } =>
+  typeof result === 'object' &&
+  result !== null &&
+  'queuedOffline' in result &&
+  result.queuedOffline === true;
 
 export function BankingPage({ view = 'banking', role }: { view?: View; role: string }) {
   const canManage = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'FINANCE_MANAGER'].includes(role);
@@ -52,7 +67,6 @@ export function BankingPage({ view = 'banking', role }: { view?: View; role: str
     'account' | 'transaction' | 'transfer' | 'import' | 'edit' | null
   >(null);
   const [selected, setSelected] = useState<BankAccount | null>(null);
-  const [file, setFile] = useState<File | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
@@ -78,7 +92,7 @@ export function BankingPage({ view = 'banking', role }: { view?: View; role: str
     } finally {
       setLoading(false);
     }
-  }, [filters, view]);
+  }, [canManage, filters, view]);
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
@@ -98,14 +112,17 @@ export function BankingPage({ view = 'banking', role }: { view?: View; role: str
     return () => window.removeEventListener('cephas:quick-create', openQuickCreate);
   }, [canManage, view]);
 
-  const submit = async (operation: () => Promise<unknown>, message: string) => {
+  const submit = async (
+    operation: () => Promise<unknown>,
+    message: string,
+    queuedMessage = 'Your change is queued for sync and will be sent when you are back online.',
+  ) => {
     setBusy(true);
     setError('');
     try {
-      await operation();
+      const result = await operation();
       setModal(null);
-      setFile(null);
-      confirmAction(message);
+      confirmAction(isQueuedOffline(result) ? queuedMessage : message);
       await load();
       return true;
     } catch (e) {
@@ -426,8 +443,13 @@ export function BankingPage({ view = 'banking', role }: { view?: View; role: str
         </>
       )}
       <AccountModal
+        key={`${modal ?? 'closed'}:${selected?.id ?? 'new'}`}
         open={modal === 'account' || modal === 'edit'}
         account={modal === 'edit' ? selected : null}
+        bankNames={accounts
+          .map((account) => account.bankName)
+          .filter((name): name is string => !!name)}
+        defaultCurrency={summary?.baseCurrency || getDefaultCurrency()}
         busy={busy}
         error={error}
         onClose={() => setModal(null)}
@@ -478,58 +500,21 @@ export function BankingPage({ view = 'banking', role }: { view?: View; role: str
         onClose={() => setModal(null)}
         onSubmit={(data) => void submit(() => bankingApi.transfer(data), 'Funds transferred')}
       />
-      <Modal
-        open={modal === 'import'}
-        onClose={() => setModal(null)}
-        title="Import bank statement"
-        subtitle="CSV columns: date, description, reference, type, amount."
-        footer={
-          <button className="button" disabled={busy || !file} type="submit" form="import-form">
-            {busy ? 'Importing…' : 'Import transactions'}
-          </button>
-        }
-      >
-        <form
-          id="import-form"
-          className="form-grid"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = () =>
-              void submit(
-                () => bankingApi.importCsv(String(fd.get('accountId')), String(reader.result)),
-                'Statement imported',
-              );
-            reader.readAsText(file);
-          }}
-        >
-          <label className="full">
-            Bank account
-            <select name="accountId" required defaultValue="">
-              <option value="" disabled>
-                Select account
-              </option>
-              {activeAccounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="full">
-            CSV statement
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              required
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-          </label>
-          {error && <p className="form-error full">{error}</p>}
-        </form>
-      </Modal>
+      {modal === 'import' && (
+        <BankImportModal
+          accounts={activeAccounts}
+          busy={busy}
+          error={error}
+          onClose={() => setModal(null)}
+          onImport={(accountId, transactions) =>
+            void submit(
+              () => bankingApi.importTransactions(accountId, transactions),
+              'Bank transactions imported',
+              'Bank transaction import queued for sync. It will be processed when you are back online.',
+            )
+          }
+        />
+      )}
       <ConfirmModal
         key={confirmation?.title}
         confirmation={confirmation}
@@ -790,9 +775,63 @@ function TransactionPanel({
 }
 
 type AccountFormData = Parameters<typeof bankingApi.createAccount>[0];
+const suggestedBanks = [
+  'Access Bank',
+  'Ecobank',
+  'Fidelity Bank',
+  'First Bank of Nigeria',
+  'FCMB',
+  'GTBank',
+  'Jaiz Bank',
+  'Keystone Bank',
+  'Moniepoint',
+  'OPay',
+  'Polaris Bank',
+  'Stanbic IBTC',
+  'Sterling Bank',
+  'UBA',
+  'Union Bank',
+  'Wema Bank',
+  'Zenith Bank',
+];
+const suggestedCurrencies = [
+  'AUD',
+  'BRL',
+  'CAD',
+  'CHF',
+  'CNY',
+  'DKK',
+  'EUR',
+  'GBP',
+  'GHS',
+  'HKD',
+  'IDR',
+  'INR',
+  'JPY',
+  'KES',
+  'KWD',
+  'MAD',
+  'MXN',
+  'NGN',
+  'NZD',
+  'SAR',
+  'SEK',
+  'SGD',
+  'TND',
+  'TRY',
+  'TZS',
+  'UGX',
+  'USD',
+  'XAF',
+  'XOF',
+  'ZAR',
+];
+
 function AccountModal({
   open,
   account,
+  bankNames,
+  defaultCurrency,
   busy,
   error,
   onClose,
@@ -801,6 +840,8 @@ function AccountModal({
 }: {
   open: boolean;
   account: BankAccount | null;
+  bankNames: string[];
+  defaultCurrency: string;
   busy: boolean;
   error: string;
   onClose: () => void;
@@ -841,7 +882,7 @@ function AccountModal({
             bankName: String(f.get('bankName')).trim() || undefined,
             accountType: String(f.get('accountType')) as AccountFormData['accountType'],
             accountNumberLast4: String(f.get('accountNumber')).slice(-4) || undefined,
-            currency: String(f.get('currency')),
+            currency: String(f.get('currency')).trim().toUpperCase(),
             openingBalance: Number(f.get('openingBalance') ?? 0),
           });
         }}
@@ -852,7 +893,18 @@ function AccountModal({
         </label>
         <label>
           Bank name
-          <input name="bankName" maxLength={120} defaultValue={account?.bankName} />
+          <input
+            name="bankName"
+            list="bank-name-suggestions"
+            placeholder="Search or enter a bank name"
+            maxLength={120}
+            defaultValue={account?.bankName}
+          />
+          <datalist id="bank-name-suggestions">
+            {[...new Set([...bankNames, ...suggestedBanks])].map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
         </label>
         <label>
           Account type
@@ -877,8 +929,28 @@ function AccountModal({
         </label>
         <label>
           Currency
-          <input name="currency" value={account?.currency ?? getDefaultCurrency()} readOnly />
+          <input
+            name="currency"
+            list="bank-account-currencies"
+            defaultValue={(account?.currency ?? defaultCurrency).toUpperCase()}
+            readOnly={Boolean(account)}
+            required={!account}
+            minLength={3}
+            maxLength={3}
+            pattern="[A-Za-z]{3}"
+            title="Enter a three-letter currency code, such as NGN or USD."
+          />
+          {!account && (
+            <datalist id="bank-account-currencies">
+              {suggestedCurrencies.map((currency) => (
+                <option key={currency} value={currency} />
+              ))}
+            </datalist>
+          )}
         </label>
+        {account && (
+          <small className="full">Currency cannot be changed after transactions are recorded.</small>
+        )}
         {!account && (
           <label className="full">
             Opening balance
@@ -886,6 +958,333 @@ function AccountModal({
           </label>
         )}
         {error && <p className="form-error full">{error}</p>}
+      </form>
+    </Modal>
+  );
+}
+
+function BankImportModal({
+  accounts,
+  busy,
+  error,
+  onClose,
+  onImport,
+}: {
+  accounts: BankAccount[];
+  busy: boolean;
+  error: string;
+  onClose: () => void;
+  onImport: (accountId: string, transactions: BankTransactionImport[]) => void;
+}) {
+  const [accountId, setAccountId] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [csv, setCsv] = useState<ParsedBankCsv | null>(null);
+  const [mapping, setMapping] = useState<BankCsvMapping | null>(null);
+  const [fileError, setFileError] = useState('');
+  const readerRef = useRef<FileReader | null>(null);
+  const preview = csv && mapping ? previewBankCsv(csv, mapping) : null;
+
+  const readFile = (file: File | undefined) => {
+    readerRef.current?.abort();
+    readerRef.current = null;
+    setCsv(null);
+    setMapping(null);
+    setFileError('');
+    if (!file) {
+      setFileName('');
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith('.csv')) {
+      setFileName('');
+      setFileError('Choose a CSV file.');
+      return;
+    }
+    if (file.size > MAX_BANK_IMPORT_FILE_SIZE) {
+      setFileName('');
+      setFileError('CSV files must be 2 MB or smaller.');
+      return;
+    }
+    setFileName(file.name);
+    const reader = new FileReader();
+    readerRef.current = reader;
+    reader.onerror = () => {
+      if (readerRef.current === reader)
+        setFileError('The selected CSV file could not be read. Try another file.');
+    };
+    reader.onload = () => {
+      if (readerRef.current !== reader) return;
+      if (typeof reader.result !== 'string') {
+        setFileError('The selected file could not be decoded as text.');
+        return;
+      }
+      try {
+        const parsed = parseBankCsv(reader.result);
+        setCsv(parsed);
+        setMapping(guessBankCsvMapping(parsed.headers));
+      } catch (readError) {
+        setFileError(errorMessage(readError));
+      }
+    };
+    reader.readAsText(file);
+  };
+  useEffect(() => () => readerRef.current?.abort(), []);
+
+  const updateColumn = (
+    key:
+      | 'dateColumn'
+      | 'descriptionColumn'
+      | 'referenceColumn'
+      | 'amountColumn'
+      | 'debitColumn'
+      | 'creditColumn'
+      | 'typeColumn',
+    value: string,
+  ) =>
+    setMapping((current) =>
+      current ? { ...current, [key]: value === '' ? null : Number(value) } : current,
+    );
+
+  const columnSelector = (
+    label: string,
+    key:
+      | 'dateColumn'
+      | 'descriptionColumn'
+      | 'referenceColumn'
+      | 'amountColumn'
+      | 'debitColumn'
+      | 'creditColumn'
+      | 'typeColumn',
+    required = false,
+  ) => (
+    <label key={key}>
+      {label}
+      <select
+        value={mapping?.[key] ?? ''}
+        required={required}
+        onChange={(event) => updateColumn(key, event.target.value)}
+      >
+        <option value="">Select column</option>
+        {csv?.headers.map((header, index) => (
+          <option key={`${index}-${header}`} value={index}>
+            {header}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Import bank transactions"
+      subtitle="Upload a CSV up to 2 MB and 1,000 transactions, map its columns, then review before importing."
+      wide
+      footer={
+        <>
+          <button className="button button--secondary" type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="button"
+            disabled={
+              busy ||
+              !accountId ||
+              !preview ||
+              preview.transactions.length === 0 ||
+              preview.errors.length > 0
+            }
+            type="submit"
+            form="bank-import-form"
+          >
+            {busy ? 'Importing…' : `Import ${preview?.transactions.length ?? 0} transactions`}
+          </button>
+        </>
+      }
+    >
+      <form
+        id="bank-import-form"
+        className="bank-import"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!preview || !accountId || preview.errors.length || !preview.transactions.length)
+            return;
+          onImport(accountId, preview.transactions);
+        }}
+      >
+        <div className="bank-import__fields">
+          <label>
+            Bank account
+            <select
+              required
+              value={accountId}
+              onChange={(event) => setAccountId(event.target.value)}
+            >
+              <option value="">Select account</option>
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name} ({account.currency})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            CSV statement
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              required
+              onChange={(event) => readFile(event.target.files?.[0])}
+            />
+          </label>
+        </div>
+        {fileName && <p className="bank-import__filename">Selected file: {fileName}</p>}
+        {fileError && <p className="form-error">{fileError}</p>}
+        {error && <p className="form-error">{error}</p>}
+        {csv && mapping && (
+          <>
+            <fieldset className="bank-import__mapping">
+              <legend>Map CSV columns</legend>
+              {columnSelector('Transaction date', 'dateColumn', true)}
+              {columnSelector('Description', 'descriptionColumn', true)}
+              <label>
+                Amount format
+                <select
+                  value={mapping.amountMode}
+                  onChange={(event) =>
+                    setMapping({
+                      ...mapping,
+                      amountMode: event.target.value as BankCsvMapping['amountMode'],
+                    })
+                  }
+                >
+                  <option value="single">One amount column</option>
+                  <option value="debit-credit">Separate debit and credit columns</option>
+                </select>
+              </label>
+              {mapping.amountMode === 'single' ? (
+                <>
+                  {columnSelector('Amount', 'amountColumn', true)}
+                  {columnSelector('Transaction direction (optional)', 'typeColumn')}
+                  {mapping.typeColumn === null && (
+                    <label>
+                      Positive amount means
+                      <select
+                        value={mapping.positiveDirection}
+                        onChange={(event) =>
+                          setMapping({
+                            ...mapping,
+                            positiveDirection: event.target
+                              .value as BankCsvMapping['positiveDirection'],
+                          })
+                        }
+                      >
+                        <option value="MONEY_IN">Money in</option>
+                        <option value="MONEY_OUT">Money out</option>
+                      </select>
+                    </label>
+                  )}
+                </>
+              ) : (
+                <>
+                  {columnSelector('Debit column', 'debitColumn', true)}
+                  {columnSelector('Credit column', 'creditColumn', true)}
+                </>
+              )}
+              {columnSelector('Reference (optional)', 'referenceColumn')}
+              <label>
+                Date format
+                <select
+                  value={mapping.dateFormat}
+                  onChange={(event) =>
+                    setMapping({
+                      ...mapping,
+                      dateFormat: event.target.value as BankCsvMapping['dateFormat'],
+                    })
+                  }
+                >
+                  <option value="auto">Auto-detect</option>
+                  <option value="ymd">Year / month / day</option>
+                  <option value="dmy">Day / month / year</option>
+                  <option value="mdy">Month / day / year</option>
+                </select>
+              </label>
+            </fieldset>
+            <section className="bank-import__preview" aria-live="polite">
+              <header>
+                <h3>Import preview</h3>
+                <p>
+                  {preview?.transactions.length ?? 0} valid
+                  {' · '}
+                  {preview?.errors.length ?? 0} requiring attention
+                </p>
+              </header>
+              {preview?.errors.some((row) => row.row === 0) && (
+                <p className="form-error">
+                  {preview.errors.find((row) => row.row === 0)?.message}
+                </p>
+              )}
+              {preview && preview.errors.some((row) => row.row > 0) && (
+                <div className="bank-import__errors" role="alert">
+                  <strong>Fix these CSV rows before importing</strong>
+                  <ul>
+                    {preview.errors
+                      .filter((row) => row.row > 0)
+                      .map((row) => (
+                        <li key={row.row}>
+                          <b>Row {row.row}:</b> {row.message}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+              {preview && preview.rows.length > 0 && (
+                <div className="bank-import__table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>CSV row</th>
+                        <th>Date</th>
+                        <th>Description</th>
+                        <th>Direction</th>
+                        <th>Amount</th>
+                        <th>Reference / issue</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preview.rows.slice(0, 5).map((row) => (
+                        <tr
+                          key={row.row}
+                          className={row.error ? 'bank-import__row-error' : ''}
+                        >
+                          <td>{row.row}</td>
+                          <td>{row.transaction?.transactionDate ?? '—'}</td>
+                          <td>{row.transaction?.description ?? '—'}</td>
+                          <td>
+                            {row.transaction?.type === 'MONEY_IN'
+                              ? 'Money in'
+                              : row.transaction
+                                ? 'Money out'
+                                : '—'}
+                          </td>
+                          <td>
+                            {row.transaction?.amount.toLocaleString() ?? '—'}
+                          </td>
+                          <td>{row.transaction?.reference ?? row.error ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {preview.rows.length > 5 && (
+                    <p className="bank-import__more">
+                      Showing 5 of {preview.rows.length} rows. All rows are validated before import.
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </form>
     </Modal>
   );
