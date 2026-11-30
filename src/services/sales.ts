@@ -50,6 +50,8 @@ export interface Invoice {
   currency: string;
   issueDate: string;
   dueDate: string;
+  paymentTerms: string;
+  paymentTermsDays: number;
   subtotal: string;
   taxTotal: string;
   shippingAmount: string;

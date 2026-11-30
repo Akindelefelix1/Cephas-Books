@@ -37,6 +37,8 @@ After a successful online sign-in, accept the local-use prompt to save an offlin
 
 Changes submitted while offline are kept in this browser's pending queue. When connectivity returns, Cephas Books asks before sending queued changes to the cloud; it never syncs them automatically. Review the pending count before clearing browser data or switching devices. Offline-created records may not appear in other cached screens until a successful sync and refresh. Email, SMS, payment providers, and external commerce integrations require connectivity. Local browser storage is specific to the browser profile and is not a substitute for a managed local database or a separate backup.
 
+Invoice payment terms are saved with each invoice, including immediate-payment options, standard net terms, early-payment discounts, and custom arrangements. The due date is previewed from the invoice date and selected term, then validated by the API; queued offline invoices retain the selected term and due date for sync.
+
 ## Run the frontend without Docker
 
 ```bash

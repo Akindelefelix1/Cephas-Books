@@ -364,6 +364,27 @@
   color: #7b8496;
   font-weight: 500;
 }
+.invoice-payment-terms {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.invoice-payment-terms > label,
+.invoice-payment-terms__custom > label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+.invoice-payment-terms__custom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.invoice-payment-terms input,
+.invoice-payment-terms select {
+  width: 100%;
+  min-width: 0;
+}
 .transaction-line-editor__row {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
