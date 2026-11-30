@@ -34,7 +34,7 @@ const errorMessage = (error: unknown) =>
   error instanceof ApiError || error instanceof Error ? error.message : 'Something went wrong.';
 
 export function BankingPage({ view = 'banking', role }: { view?: View; role: string }) {
-  const canManage = ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(role);
+  const canManage = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'FINANCE_MANAGER'].includes(role);
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [summary, setSummary] = useState<BankingSummary | null>(null);
   const [transactions, setTransactions] = useState<BankTransaction[]>([]);

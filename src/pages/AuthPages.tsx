@@ -1111,6 +1111,9 @@ function SetupFields({
           <option value="ADMIN">Administrator</option>
           <option value="ACCOUNTANT">Accountant</option>
           <option value="APPROVER">Approver</option>
+          <option value="FINANCE_MANAGER">Finance Manager</option>
+          <option value="SALES_MANAGER">Sales Manager</option>
+          <option value="INVENTORY_MANAGER">Inventory Manager</option>
           <option value="MEMBER">Member</option>
           <option value="AUDITOR">Auditor</option>
         </select>

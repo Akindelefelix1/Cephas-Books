@@ -67,7 +67,7 @@ const titles: Record<OperationsView, string> = {
 };
 
 export function InventoryOperationsPage({ view, role, onNavigate }: { view: OperationsView; role: string; onNavigate: (id: string) => void }) {
-  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(role);
+  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'INVENTORY_MANAGER'].includes(role);
   const offlineMode = isWorkingOffline();
   const canApprove = canEdit || role === 'APPROVER';
   const [summary, setSummary] = useState<OperationsSummary | null>(null);
@@ -101,6 +101,13 @@ export function InventoryOperationsPage({ view, role, onNavigate }: { view: Oper
   const [varianceReport, setVarianceReport] = useState<ProjectVarianceReport | null>(null);
   const [varianceLoading, setVarianceLoading] = useState(false);
   const [varianceOffline, setVarianceOffline] = useState(false);
+  const refreshTaxRates = async () => {
+    try {
+      setTaxRates(await operationsApi.taxRates(true));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Unable to load tax rates');
+    }
+  };
   const openVariance = async (project: Project) => {
     setVarianceLoading(true);
     setError('');
@@ -220,6 +227,10 @@ export function InventoryOperationsPage({ view, role, onNavigate }: { view: Oper
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
   }, [load]);
+  const refreshTaxManagement = async () => {
+    await load();
+    await refreshTaxRates();
+  };
   const run = async (operation: () => Promise<unknown>, message: string) => {
     setBusy(true);
     setError('');
@@ -421,7 +432,7 @@ export function InventoryOperationsPage({ view, role, onNavigate }: { view: Oper
             </button>
           )}
           {view === 'products' && canEdit && (
-            <button className="button button--secondary" onClick={() => { setTaxRatesOpen(true); void operationsApi.taxRates(true).then(setTaxRates); }} disabled={offlineMode} title={offlineMode ? 'Connect to manage tax rates.' : undefined}>
+            <button className="button button--secondary" onClick={() => { setTaxRatesOpen(true); setError(''); void refreshTaxRates(); }} disabled={offlineMode} title={offlineMode ? 'Connect to manage tax rates.' : undefined}>
               Manage tax rates
             </button>
           )}
@@ -680,7 +691,7 @@ export function InventoryOperationsPage({ view, role, onNavigate }: { view: Oper
         rates={taxRates}
         offline={offlineMode}
         onClose={() => setTaxRatesOpen(false)}
-        onChanged={() => void operationsApi.taxRates(true).then(setTaxRates)}
+        onChanged={() => void refreshTaxManagement()}
       />
       <ProductDetailsModal
         key={detail?.id || (detailOpen ? 'loading' : 'closed')}
@@ -1752,6 +1763,7 @@ function TaxRatesModal({
     const updated = await operationsApi.updateTaxConfiguration({ jurisdiction });
     setConfiguration(updated);
     setJurisdiction(updated.taxJurisdiction ?? '');
+    onChanged();
     confirmAction('Tax jurisdiction updated');
     } catch (caught) {
     setError(caught instanceof Error ? caught.message : 'Unable to update tax jurisdiction');

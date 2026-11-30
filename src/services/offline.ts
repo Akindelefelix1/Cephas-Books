@@ -42,7 +42,7 @@ export const OFFLINE_WORKSPACE_READS = [
   '/banking/transactions?', '/banking/transactions/reversals', '/commerce/summary',
   '/banking/transactions?status=UNRECONCILED',
   '/commerce/channels', '/commerce/orders', '/commerce/catalog',
-  '/workflow/summary', '/workflow/documents?', '/workflow/approvals?',
+  '/workflow/summary', '/workflow/documents?', '/workflow/approvals?', '/workflow/approval-policies',
   '/workflow/notifications?', '/workflow/notifications/summary', '/workflow/rules?', '/insights/reports?',
   '/insights/analytics?', '/insights/saved-reports?archived=',
   '/insights/saved-reports?archived=true', '/insights/saved-reports?archived=all', '/insights/ai/history',
@@ -69,14 +69,17 @@ function openOfflineDb(): Promise<IDBDatabase> {
 function expectedOfflineReads(profile?: { role?: string; customRoleId?: string; permissions?: string[] }) {
   const role = profile?.role ?? 'OWNER';
   const custom = Boolean(profile?.customRoleId);
+  const permissionedSystemRole = ['FINANCE_MANAGER', 'SALES_MANAGER', 'INVENTORY_MANAGER'].includes(role);
   const permissions = new Set(profile?.permissions ?? []);
-  const can = (permission: string) => !custom || permissions.has(permission);
+  const can = (permission: string) => (!custom && !permissionedSystemRole) || permissions.has(permission);
   return OFFLINE_WORKSPACE_READS.filter((path) => {
     if (path === '/organizations/current/onboarding') return true;
     if (path.startsWith('/organizations/current/admin') || path === '/workflow/rules?') return can('settings.manage');
     if (['/organizations/current/users', '/organizations/current/roles', '/organizations/current/audit-logs'].includes(path))
       return custom ? can('users.view') : ['OWNER', 'ADMIN', 'AUDITOR'].includes(role);
     if (path === '/pos/audit') return !custom && ['OWNER', 'ADMIN'].includes(role);
+    if (path === '/workflow/approval-policies')
+      return !custom && ['OWNER', 'ADMIN'].includes(role);
     if (path.startsWith('/sales/') || path.startsWith('/customers') || path.startsWith('/invoices') || path.startsWith('/pos/'))
       return can('sales.view');
     if (path.startsWith('/purchases/')) return can('purchases.view');

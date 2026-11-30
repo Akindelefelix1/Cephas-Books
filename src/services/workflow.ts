@@ -35,6 +35,10 @@ export interface ApprovalRequest {
   decidedAt?: string;
   createdAt: string;
 }
+export interface ApprovalPolicy {
+  entityType: string;
+  allowSelfApproval: boolean;
+}
 export interface AppNotification {
   id: string;
   title: string;
@@ -80,6 +84,9 @@ export const workflowApi = {
     req<{ id: string; status: string }>(`/workflow/documents/${id}/status`, 'PATCH', { status }),
   deleteDocument: (id: string) => req<{ deleted: boolean }>(`/workflow/documents/${id}`, 'DELETE'),
   approvals: (filters = {}) => req<ApprovalRequest[]>(`/workflow/approvals?${query(filters)}`),
+  approvalPolicies: () => req<ApprovalPolicy[]>('/workflow/approval-policies'),
+  updateApprovalPolicy: (data: ApprovalPolicy) =>
+    req<ApprovalPolicy>('/workflow/approval-policies', 'PATCH', data),
   createApproval: (data: object) => req<ApprovalRequest>('/workflow/approvals', 'POST', data),
   decideApproval: (id: string, data: object) =>
     req<ApprovalRequest>(`/workflow/approvals/${id}/decision`, 'PATCH', data),

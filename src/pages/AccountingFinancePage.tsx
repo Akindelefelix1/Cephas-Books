@@ -36,7 +36,7 @@ const kind = (v: AccountingView) =>
     v as 'assets' | 'budgets' | 'tax' | 'payroll'
   ] as RecordKind;
 export function AccountingFinancePage({ view, role }: { view: AccountingView; role: string }) {
-  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(role),
+  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'FINANCE_MANAGER'].includes(role),
     canApprove = canEdit || role === 'APPROVER';
   const [accounts, setAccounts] = useState<LedgerAccount[]>([]),
     [rows, setRows] = useState<(LedgerAccount | Journal | LedgerRow | TrialRow | FinanceRecord)[]>(

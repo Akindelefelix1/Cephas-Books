@@ -33,7 +33,7 @@ const title: Record<InsightsView, string> = {
 };
 
 export function InsightsAutomationPage({ view, role }: { view: InsightsView; role: string }) {
-  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(role);
+  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'FINANCE_MANAGER'].includes(role);
   if (view === 'ai-assistant') return <AiPage canManage={canEdit} />;
   if (view === 'custom-reports')
     return <SavedReportsPage canEdit={canEdit} canDelete={['OWNER', 'ADMIN'].includes(role)} />;

@@ -367,11 +367,13 @@ export function UsersPage() {
               <option value="MEMBER">MEMBER</option>
               <option value="AUDITOR">AUDITOR</option>
               <option value="ACCOUNTANT">ACCOUNTANT</option>
-              <option value="MANAGER">MANAGER</option>
+              <option value="FINANCE_MANAGER">FINANCE_MANAGER</option>
+              <option value="SALES_MANAGER">SALES_MANAGER</option>
+              <option value="INVENTORY_MANAGER">INVENTORY_MANAGER</option>
               <option value="ADMIN">ADMIN</option>
             </select>
             <small className="form-hint">
-              Sets the highest built-in access this profile can inherit.
+              The base role supports workflow checks; the permissions below control this profile’s access.
             </small>
           </label>
           <label className="full">

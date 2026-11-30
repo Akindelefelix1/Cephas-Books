@@ -241,8 +241,13 @@ export function DashboardPage({
             <CalendarDays size={17} />
             <span>All records</span>
           </div>
-          {(!access.customRoleId ||
-            access.permissions.some((item) => item.endsWith('.manage'))) && (
+          {[
+            'sales.manage',
+            'purchases.manage',
+            'inventory.manage',
+            'accounting.manage',
+            'banking.manage',
+          ].some((permission) => can(access, permission)) && (
             <button className="button" onClick={onCreate}>
               + Quick create
             </button>

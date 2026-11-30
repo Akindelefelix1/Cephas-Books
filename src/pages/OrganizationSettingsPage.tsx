@@ -63,7 +63,17 @@ const titles: Record<OrganizationView, [string, string]> = {
   settings: ['Organisation settings', 'Manage your legal identity and financial defaults.'],
 };
 
-const roles = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'APPROVER', 'MEMBER', 'AUDITOR'];
+const roles = [
+  'OWNER',
+  'ADMIN',
+  'ACCOUNTANT',
+  'APPROVER',
+  'MEMBER',
+  'AUDITOR',
+  'FINANCE_MANAGER',
+  'SALES_MANAGER',
+  'INVENTORY_MANAGER',
+];
 const integrationCatalogue = [
   ['cephas-pos', 'Cephas POS', 'Sales and inventory'],
   ['cephas-hr', 'Cephas HR', 'Payroll and employees'],
@@ -1512,9 +1522,13 @@ function UserDetailsDialog({
 const rolePermissions = [
   ['dashboard.view', 'View dashboard'],
   ['banking.view', 'View banking'],
+  ['banking.accounts.view', 'View bank accounts'],
+  ['banking.transactions.view', 'View bank transactions'],
+  ['banking.reconciliation.view', 'View bank reconciliations'],
   ['banking.manage', 'Manage banking'],
   ['sales.view', 'View sales'],
   ['sales.manage', 'Manage sales'],
+  ['credit.limit.approve', 'Approve customer credit limit exceptions'],
   ['purchases.view', 'View purchases'],
   ['purchases.manage', 'Manage purchases'],
   ['accounting.view', 'View accounting'],
@@ -1592,7 +1606,7 @@ function RoleDialog({
           />
         </label>
         <label>
-          System access ceiling
+          Base system role
           <select name="baseRole" defaultValue={role?.baseRole || 'MEMBER'}>
             {roles
               .filter((item) => item !== 'OWNER')
@@ -1600,7 +1614,7 @@ function RoleDialog({
                 <option key={item}>{item}</option>
               ))}
           </select>
-          <small>Limits the built-in system access this organization-defined level can inherit.</small>
+          <small>Permissions below determine this organisation-defined role's access.</small>
         </label>
         <label className="full">
           Description

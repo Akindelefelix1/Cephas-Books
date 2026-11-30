@@ -528,6 +528,46 @@ export function App() {
           key={active}
           view={active as WorkflowView}
           role={identity.role}
+          canReviewApprovals={
+            identity.customRoleId
+              ? can(identity, 'approvals.review')
+              : [
+                  'OWNER',
+                  'ADMIN',
+                  'ACCOUNTANT',
+                  'APPROVER',
+                  'FINANCE_MANAGER',
+                  'SALES_MANAGER',
+                  'INVENTORY_MANAGER',
+                ].includes(identity.role)
+          }
+          canCreateApprovalRequest={
+            identity.customRoleId
+              ? can(identity, 'approvals.review')
+              : [
+                  'OWNER',
+                  'ADMIN',
+                  'ACCOUNTANT',
+                  'MEMBER',
+                  'FINANCE_MANAGER',
+                  'SALES_MANAGER',
+                  'INVENTORY_MANAGER',
+                ].includes(identity.role)
+          }
+          canReviewAnyApproval={
+            identity.customRoleId
+              ? can(identity, 'approvals.review')
+              : [
+                  'OWNER',
+                  'ADMIN',
+                  'FINANCE_MANAGER',
+                  'SALES_MANAGER',
+                  'INVENTORY_MANAGER',
+                ].includes(identity.role)
+          }
+          canEditApprovalPolicies={
+            !identity.customRoleId && ['OWNER', 'ADMIN'].includes(identity.role)
+          }
           onNavigate={navigate}
         />
       );

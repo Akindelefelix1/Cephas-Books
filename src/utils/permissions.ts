@@ -1,4 +1,5 @@
 export interface PermissionIdentity {
+  role?: string;
   customRoleId?: string;
   permissions: string[];
 }
@@ -77,8 +78,14 @@ const permissionImplies: Record<string, string[]> = {
   'banking.reconciliation.view': ['banking.manage', 'banking.reconciliation.manage'],
 };
 
+const permissionedSystemRoles = new Set([
+  'FINANCE_MANAGER',
+  'SALES_MANAGER',
+  'INVENTORY_MANAGER',
+]);
+
 export const can = (identity: PermissionIdentity, permission: string) =>
-  !identity.customRoleId ||
+  (!identity.customRoleId && !permissionedSystemRoles.has(identity.role ?? '')) ||
   identity.permissions.includes(permission) ||
   Boolean(
     legacyPermission[permission] && identity.permissions.includes(legacyPermission[permission]),

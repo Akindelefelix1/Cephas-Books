@@ -102,7 +102,7 @@ const invoiceOutstanding = (invoice: Invoice, includeQueued = false) =>
   Math.max(0, Number(invoice.total) - Number(invoice.paidAmount) - Number(invoice.creditedAmount) -
     (includeQueued ? queuedPaymentAmount(invoice.id) : 0));
 export function SalesIncomePage({ view, role, onNavigate, canApproveCredit = false }: { view: View; role: string; onNavigate: (id: string) => void; canApproveCredit?: boolean }) {
-  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(role);
+  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'SALES_MANAGER'].includes(role);
   const [summary, setSummary] = useState<SalesSummary | null>(null),
     [customers, setCustomers] = useState<Customer[]>([]),
     [projects, setProjects] = useState<Array<{ id: string; code: string; name: string }>>([]),

@@ -11,6 +11,7 @@ import {
   workflowApi,
   type AppNotification,
   type ApprovalRequest,
+  type ApprovalPolicy,
   type DocumentRecord,
   type WorkflowRule,
   type WorkflowSummary,
@@ -51,17 +52,36 @@ const decodeVapidKey = (value: string) => {
 export function WorkflowRecordsPage({
   view,
   role,
+  canReviewApprovals,
+  canCreateApprovalRequest,
+  canEditApprovalPolicies,
+  canReviewAnyApproval,
   onNavigate,
 }: {
   view: WorkflowView;
   role: string;
+  canReviewApprovals?: boolean;
+  canCreateApprovalRequest?: boolean;
+  canEditApprovalPolicies?: boolean;
+  canReviewAnyApproval?: boolean;
   onNavigate?: (id: string) => void;
 }) {
   const canManage = ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(role);
-  const canApprove = canManage || role === 'APPROVER';
+  const canApprove = canReviewApprovals ??
+    (canManage ||
+      ['APPROVER', 'FINANCE_MANAGER', 'SALES_MANAGER', 'INVENTORY_MANAGER'].includes(role));
   const canDelete = ['OWNER', 'ADMIN'].includes(role);
+  const canManageApprovalPolicies =
+    canEditApprovalPolicies ?? ['OWNER', 'ADMIN'].includes(role);
   const canUpload = canManage || role === 'MEMBER';
+  const canCreateApproval =
+    canCreateApprovalRequest ??
+    (canUpload || ['FINANCE_MANAGER', 'SALES_MANAGER', 'INVENTORY_MANAGER'].includes(role));
+  const canReviewAny =
+    canReviewAnyApproval ??
+    ['OWNER', 'ADMIN', 'FINANCE_MANAGER', 'SALES_MANAGER', 'INVENTORY_MANAGER'].includes(role);
   const [summary, setSummary] = useState<WorkflowSummary | null>(null);
+  const [approvalPolicies, setApprovalPolicies] = useState<ApprovalPolicy[]>([]);
   const [rows, setRows] = useState<
     Array<DocumentRecord | ApprovalRequest | AppNotification | WorkflowRule>
   >([]);
@@ -110,7 +130,11 @@ export function WorkflowRecordsPage({
           const overview = await workflowApi.summary();
           setSummary(overview);
           if (view === 'documents') setRows(await workflowApi.documents({ search, status }));
-          else if (view === 'approvals') setRows(await workflowApi.approvals({ search, status }));
+          else if (view === 'approvals') {
+            setRows(await workflowApi.approvals({ search, status }));
+            if (canManageApprovalPolicies)
+              setApprovalPolicies(await workflowApi.approvalPolicies());
+          }
           else setRows(await workflowApi.rules({ search, status }));
         }
       } catch (e) {
@@ -119,7 +143,7 @@ export function WorkflowRecordsPage({
         setLoading(false);
       }
     },
-    [view, search, status],
+    [view, search, status, canManageApprovalPolicies],
   );
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 150);
@@ -224,7 +248,7 @@ export function WorkflowRecordsPage({
     view === 'documents'
       ? canUpload
       : view === 'approvals'
-        ? canUpload
+        ? canCreateApproval
         : view === 'notifications'
           ? canManage
           : canManage;
@@ -310,6 +334,50 @@ export function WorkflowRecordsPage({
           )}
         </section>
       )}
+      {view === 'approvals' && canManageApprovalPolicies && (
+        <section className="panel approval-policy-panel" aria-label="Self-approval policy">
+          <header>
+            <div>
+              <h2>Self-approval policy</h2>
+              <p>
+                Transactions require a different approver by default. Enable self-approval only
+                where an explicit organisation policy allows it.
+              </p>
+            </div>
+          </header>
+          {!online && (
+            <div className="offline-data-notice" role="status">
+              Policy changes require an online connection.
+            </div>
+          )}
+          <div className="role-permission-grid">
+            {approvalPolicies.map((policy) => (
+              <fieldset className="role-permission-group" key={policy.entityType}>
+                <legend>{policy.entityType.replaceAll('_', ' ')}</legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={policy.allowSelfApproval}
+                    disabled={busy || !online}
+                    onChange={(event) => {
+                      const allowSelfApproval = event.currentTarget.checked;
+                      void run(
+                        () =>
+                          workflowApi.updateApprovalPolicy({
+                            ...policy,
+                            allowSelfApproval,
+                          }),
+                        `${policy.entityType.replaceAll('_', ' ')} self-approval policy saved`,
+                      );
+                    }}
+                  />
+                  Allow self-approval
+                </label>
+              </fieldset>
+            ))}
+          </div>
+        </section>
+      )}
       <section className="panel register-panel workflow-records-panel">
         <Filters
           view={view}
@@ -357,6 +425,7 @@ export function WorkflowRecordsPage({
             online={online}
             canManage={canManage}
             canApprove={canApprove}
+            canReviewAny={canReviewAny}
             canDelete={canDelete}
             onRun={run}
             onSelect={(approval) => {
@@ -437,6 +506,7 @@ function RecordsTable({
   online,
   canManage,
   canApprove,
+  canReviewAny,
   canDelete,
   onRun,
   onSelect,
@@ -449,6 +519,7 @@ function RecordsTable({
   online: boolean;
   canManage: boolean;
   canApprove: boolean;
+  canReviewAny: boolean;
   canDelete: boolean;
   onRun: (op: () => Promise<unknown>, message: string) => Promise<void>;
   onSelect: (row: ApprovalRequest) => void;
@@ -548,7 +619,7 @@ function RecordsTable({
                   )}
                   {view === 'approvals' &&
                     canApprove &&
-                    (['OWNER', 'ADMIN'].includes(role) ||
+                  (canReviewAny ||
                       (row as ApprovalRequest).assignedRole === role) &&
                     (row as ApprovalRequest).status === 'PENDING' && (
                       <button disabled={busy} onClick={() => onSelect(row as ApprovalRequest)}>
@@ -903,6 +974,9 @@ const ApprovalFields = () => (
       <select name="assignedRole">
         <option>APPROVER</option>
         <option>ACCOUNTANT</option>
+        <option>FINANCE_MANAGER</option>
+        <option>SALES_MANAGER</option>
+        <option>INVENTORY_MANAGER</option>
         <option>ADMIN</option>
         <option>OWNER</option>
       </select>

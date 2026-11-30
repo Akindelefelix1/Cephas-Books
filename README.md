@@ -39,6 +39,10 @@ Changes submitted while offline are kept in this browser's pending queue. When c
 
 Invoice payment terms are saved with each invoice, including immediate-payment options, standard net terms, early-payment discounts, and custom arrangements. The due date is previewed from the invoice date and selected term, then validated by the API; queued offline invoices retain the selected term and due date for sync.
 
+Tax rates are configured for the company's country and optional state or region. Nigeria includes Standard VAT (7.5%), Zero-Rated (0%), and Tax Exempt (0%) treatments; rates for other countries must be verified and configured by the organization. Rate changes and archive/restore actions are effective-dated and retained as revisions. Offline invoice creation uses cached tax configuration and rate history, so sync or refresh the saved offline workspace after changing tax settings and before disconnecting; settings cannot be changed offline. Existing rates begin their effective history at the migration date because earlier versions cannot be reliably reconstructed; saved invoice and POS tax snapshots are preserved.
+
+Finance Manager, Sales Manager, and Inventory Manager roles provide focused access to their respective modules. Administrators can create custom roles and select permissions. Self-approval is blocked by default; only owners and administrators can change transaction-specific exceptions. Approval-policy settings are cached for authorized users but can only be changed online.
+
 ## Run the frontend without Docker
 
 ```bash

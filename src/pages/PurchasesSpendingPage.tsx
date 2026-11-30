@@ -56,7 +56,7 @@ const titles: Record<PurchaseView, string> = {
   expenses: 'Expenses',
 };
 export function PurchasesSpendingPage({ view, role }: { view: PurchaseView; role: string }) {
-  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(role),
+  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'FINANCE_MANAGER'].includes(role),
     canRequest = canEdit || role === 'MEMBER',
     canApprove = canEdit || role === 'APPROVER',
     canDelete = ['OWNER', 'ADMIN'].includes(role),

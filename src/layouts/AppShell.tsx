@@ -47,6 +47,13 @@ export function AppShell({ active, onNavigate, onQuickCreate, identity, children
     can(identity, 'dashboard.view') ||
     can(identity, 'sales.view') ||
     can(identity, 'purchases.view');
+  const canQuickCreate = [
+    'sales.manage',
+    'purchases.manage',
+    'inventory.manage',
+    'accounting.manage',
+    'banking.manage',
+  ].some((permission) => can(identity, permission));
   useEffect(() => {
     if (!notificationAccess) return;
     let active = true;
@@ -189,8 +196,7 @@ export function AppShell({ active, onNavigate, onQuickCreate, identity, children
             <X size={19} />
           </button>
         </div>
-        {(!identity.customRoleId ||
-          identity.permissions.some((item) => item.endsWith('.manage'))) && (
+        {canQuickCreate && (
           <button className="create-button" onClick={onQuickCreate}>
             <Plus size={18} />
             <span>Quick create</span>
