@@ -2057,6 +2057,8 @@
 .tax-rate-manager { display: grid; gap: 16px; min-width: 0; }
 .tax-rate-manager > p { margin: 0; color: #667085; font-size: .82rem; line-height: 1.55; }
 .tax-rate-manager__form { padding: 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fafbff; }
+.tax-rate-manager__default { display: flex !important; align-items: center; gap: 8px; }
+.tax-rate-manager__default input { width: auto; margin: 0; }
 .tax-rate-manager__actions { display: flex; justify-content: flex-end; gap: 8px; }
 .tax-rate-manager__list { display: grid; gap: 8px; }
 .tax-rate-manager__row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid #e3e8f0; border-radius: 10px; }

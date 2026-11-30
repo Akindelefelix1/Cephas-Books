@@ -521,6 +521,11 @@ async function resolveOfflineRead<T>(
     }
   }
 
+  if (
+    basePath === '/operations/tax-rates' &&
+    query.has('asOf')
+  ) return { found: false };
+
   const compatiblePath = Object.keys(bulk.resources).find((resourcePath) =>
     resourcePath === basePath || resourcePath.startsWith(`${basePath}?`),
   );
@@ -560,6 +565,8 @@ export async function authorizedRequest<T>(path: string, init: RequestInit = {})
 
   if (method !== 'GET') {
     if (isWorkingOffline()) {
+      if (/^\/operations\/tax-(?:rates|configuration)(?:\/|$)/.test(path))
+        throw new ApiError('Connect to the internet to change tax rates or company tax jurisdiction.', 0);
       if (/^\/accounting\/assets\/[^/]+\/depreciation(?:\/settings)?$/.test(path))
         throw new ApiError('Connect to the internet to change asset depreciation settings or post its journal entry.', 0);
       if (path === '/accounting/records' && method === 'POST') {
@@ -726,6 +733,14 @@ export async function authorizedRequest<T>(path: string, init: RequestInit = {})
       }
       if (Object.prototype.hasOwnProperty.call(bulk.resources, path))
         return bulk.resources[path] as T;
+      if (
+        basePath === '/operations/tax-rates' &&
+        query.has('asOf')
+      ) {
+        const saved = getOfflineSnapshot<T>(`api:${key}`);
+        if (saved !== null) return saved;
+        throw new ApiError("Tax rates for this invoice date are not saved offline. Reconnect or use the company's current tax date.", 0);
+      }
       const compatiblePath = Object.keys(bulk.resources).find((resourcePath) =>
         resourcePath === basePath || resourcePath.startsWith(`${basePath}?`),
       );

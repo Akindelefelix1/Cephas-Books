@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, Eye, Filter, History, LoaderCircle, MapPin, Plus, Send, Trash2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { ConfirmModal, type Confirmation } from '@/components/ui/ConfirmModal';
@@ -1421,6 +1421,9 @@ function CreateModal({
     { name: '', description: '', quantity: '', unitPrice: '', taxRateId: '', taxRateVersion: '', taxRate: '0', taxName: 'No tax' },
   ]);
   const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
+  const [taxRateLoadError, setTaxRateLoadError] = useState('');
+  const taxDefaultsLoaded = useRef(false);
+  const appliedDefaultTaxRateId = useRef('');
   const [customerSelect, setCustomerSelect] = useState(customerPresetId);
   const [invoiceIssueDate, setInvoiceIssueDate] = useState(todayDateInput());
   const [invoiceTerms, setInvoiceTerms] = useState<ReturnType<typeof invoicePaymentTermForDays> | null>(null);
@@ -1444,6 +1447,9 @@ function CreateModal({
     setInvoiceSearch('');
     setPaymentAmount('');
     setInvoiceIssueDate(todayDateInput());
+    taxDefaultsLoaded.current = false;
+    appliedDefaultTaxRateId.current = '';
+    setTaxRateLoadError('');
     setInvoiceTerms(null);
     setShippingPreview('0');
     setCreditFacility(Number(selected?.creditLimit ?? 0) > 0 ? 'CREDIT' : 'CASH_ONLY');
@@ -1452,10 +1458,33 @@ function CreateModal({
   useEffect(() => {
     if (!open || !document) return;
     let active = true;
-    void operationsApi.taxRates().then((rates) => { if (active) setTaxRates(rates); })
-      .catch(() => { if (active) setTaxRates([]); });
+    void operationsApi.taxRates(false, view === 'invoices' ? invoiceIssueDate : undefined).then((rates) => {
+      if (!active) return;
+      setTaxRates(rates);
+      setTaxRateLoadError('');
+      const defaultRate = rates.find((rate) => rate.isDefault);
+      setLineItems((items) => items.map((item) => {
+        const followsPreviousDefault = Boolean(appliedDefaultTaxRateId.current) && item.taxRateId === appliedDefaultTaxRateId.current;
+        const isInitialUntaxedLine = !taxDefaultsLoaded.current && !item.taxRateId && item.taxName === 'No tax';
+        if (!defaultRate && !followsPreviousDefault) return item;
+        if (!followsPreviousDefault && !isInitialUntaxedLine) return item;
+        return {
+          ...item,
+          taxRateId: defaultRate?.id ?? '',
+          taxRateVersion: defaultRate ? String(defaultRate.version) : '',
+          taxRate: defaultRate?.rate ?? '0',
+          taxName: defaultRate?.name ?? 'No tax',
+        };
+      }));
+      appliedDefaultTaxRateId.current = defaultRate?.id ?? '';
+      taxDefaultsLoaded.current = true;
+    }).catch((caught) => {
+      if (!active) return;
+      setTaxRateLoadError(caught instanceof Error ? caught.message : 'Tax rates for this invoice date could not be loaded.');
+      setTaxRates([]);
+    });
     return () => { active = false; };
-  }, [open, document]);
+  }, [open, document, view, invoiceIssueDate]);
   const selectedCustomerForInvoice = customers.find((customer) => customer.id === customerSelect);
   const selectedInvoiceTerms = invoiceTerms ?? invoicePaymentTermForDays(selectedCustomerForInvoice?.paymentTermsDays ?? 30);
   const invoiceTermsDays = selectedInvoiceTerms.days;
@@ -1876,6 +1905,7 @@ function CreateModal({
                     <small>Add as many line items as needed.</small>
                   </div>
                   {isWorkingOffline() && !taxRates.length && <div className="banking-alert" role="status">No configured tax rates are saved on this device. No-tax, tax-exempt, and zero-rated treatments remain available; reconnect and refresh the offline workspace to use configured rates.</div>}
+                  {taxRateLoadError && <div className="banking-alert" role="alert">{taxRateLoadError}</div>}
                   {lineItems.map((item, index) => (
                     <div className={`invoice-line-editor__row ${view === 'quotations' ? 'quotation-item-row' : ''}`} key={index}>
                       <label>
@@ -1934,7 +1964,7 @@ function CreateModal({
                           <option value="">No tax applied (0%)</option>
                           <option value="__TAX_EXEMPT__">Tax-exempt (0%)</option>
                           <option value="__ZERO_RATED__">Zero-rated (0%)</option>
-                          {taxRates.map((rate) => <option key={rate.id} value={rate.id}>{rate.name} · {rate.rate}%</option>)}
+                          {taxRates.map((rate) => <option key={rate.id} value={rate.id}>{rate.name} · {rate.rate}%{rate.isDefault ? ' · Default' : ''}</option>)}
                         </select>
                       </label>
                       <label>
@@ -1970,7 +2000,16 @@ function CreateModal({
                     onClick={() =>
                       setLineItems((items) => [
                         ...items,
-                        { name: '', description: '', quantity: '', unitPrice: '', taxRateId: '', taxRateVersion: '', taxRate: '0', taxName: 'No tax' },
+                        (() => {
+                          const defaultRate = taxRates.find((rate) => rate.isDefault);
+                          return {
+                            name: '', description: '', quantity: '', unitPrice: '',
+                            taxRateId: defaultRate?.id ?? '',
+                            taxRateVersion: defaultRate ? String(defaultRate.version) : '',
+                            taxRate: defaultRate?.rate ?? '0',
+                            taxName: defaultRate?.name ?? 'No tax',
+                          };
+                        })(),
                       ])
                     }
                   >

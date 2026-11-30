@@ -1,4 +1,4 @@
-import { authorizedRequest, getAuthCacheIdentity } from './auth';
+import { ApiError, authorizedRequest, getAuthCacheIdentity } from './auth';
 import { getOfflineQueue, isWorkingOffline, replaceOfflineWrite } from './offline';
 
 export type OperationsView =
@@ -17,6 +17,7 @@ export interface Product {
   taxRateId?: string | null;
   taxRateVersion?: number | null;
   taxRateName?: string;
+  taxRateSetting?: TaxRate & { revisions?: TaxRateVersion[] } | null;
   reorderLevel: string;
   allowFractionalSale: boolean;
   stockQuantity: string;
@@ -68,13 +69,37 @@ export interface ProductCategory {
 }
 export interface TaxRate {
   id: string;
+  countryCode: string;
+  jurisdiction: string | null;
   name: string;
   rate: string;
   version: number;
   description?: string | null;
   isActive: boolean;
+  isDefault: boolean;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  revisions?: TaxRateVersion[];
   createdAt: string;
   updatedAt: string;
+}
+export interface TaxRateVersion {
+  id?: string;
+  taxRateId?: string;
+  countryCode: string;
+  jurisdiction: string | null;
+  name: string;
+  rate: string;
+  version: number;
+  description?: string | null;
+  isActive: boolean;
+  isDefault: boolean;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+}
+export interface TaxConfiguration {
+  countryCode: string;
+  taxJurisdiction: string | null;
 }
 export interface Warehouse {
   id: string;
@@ -208,6 +233,41 @@ const query = (filters: Record<string, string> = {}) =>
   new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
 const req = <T>(path: string, method = 'GET', body?: object) =>
   authorizedRequest<T>(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+const effectiveTaxRates = (
+  rates: TaxRate[],
+  asOf: string,
+  configuration: TaxConfiguration,
+) => {
+  const date = asOf.slice(0, 10);
+  const effective = rates.flatMap((rate) => {
+    const version = [rate, ...(rate.revisions ?? [])]
+      .filter((entry) =>
+        entry.effectiveFrom.slice(0, 10) <= date &&
+        (!entry.effectiveTo || entry.effectiveTo.slice(0, 10) >= date),
+      )
+      .sort((left, right) =>
+        right.effectiveFrom.slice(0, 10).localeCompare(left.effectiveFrom.slice(0, 10)) ||
+        right.version - left.version,
+      )[0];
+    if (
+      !version ||
+      !version.isActive ||
+      version.countryCode !== configuration.countryCode ||
+      (version.jurisdiction &&
+        (!configuration.taxJurisdiction ||
+          version.jurisdiction.trim().toLowerCase() !== configuration.taxJurisdiction.trim().toLowerCase()))
+    ) return [];
+    return [{ ...rate, ...version, id: rate.id, revisions: undefined }];
+  });
+  const hasRegionalDefault = effective.some((rate) =>
+    rate.isDefault && rate.jurisdiction && configuration.taxJurisdiction &&
+    rate.jurisdiction.trim().toLowerCase() === configuration.taxJurisdiction.trim().toLowerCase(),
+  );
+  return effective.map((rate) => ({
+    ...rate,
+    isDefault: rate.isDefault && !(hasRegionalDefault && !rate.jurisdiction),
+  }));
+};
 const productWrites = () => getOfflineQueue().filter((write) =>
   write.path === '/operations/products' ||
   /^\/operations\/products\/[^/]+(?:\/status|\/restock)?$/.test(write.path),
@@ -307,10 +367,47 @@ export const operationsApi = {
       outOfStock: stockedProducts.filter((product) => Number(product.stockQuantity) <= 0).length,
     };
   },
-  taxRates: (includeInactive = false) => req<TaxRate[]>(`/operations/tax-rates${includeInactive ? '?includeInactive=true' : ''}`),
-  createTaxRate: (data: { name: string; rate: number; description?: string }) => req<TaxRate>('/operations/tax-rates', 'POST', data),
-  updateTaxRate: (id: string, data: { name: string; rate: number; description?: string }) => req<TaxRate>(`/operations/tax-rates/${id}`, 'PATCH', data),
-  taxRateStatus: (id: string, isActive: boolean) => req<TaxRate>(`/operations/tax-rates/${id}/status`, 'PATCH', { isActive }),
+  taxRates: async (includeInactive = false, asOf?: string) => {
+    if (asOf && !includeInactive && isWorkingOffline()) {
+      try {
+        return await req<TaxRate[]>(`/operations/tax-rates?asOf=${encodeURIComponent(asOf)}`);
+      } catch (caught) {
+        if (!(caught instanceof ApiError) || caught.status !== 0) throw caught;
+      }
+      const currentDate = asOf.slice(0, 10) === new Date().toISOString().slice(0, 10);
+      let rates: TaxRate[];
+      let configuration: TaxConfiguration;
+      try {
+        [rates, configuration] = await Promise.all([
+          req<TaxRate[]>('/operations/tax-rates?includeInactive=true'),
+          req<TaxConfiguration>('/operations/tax-configuration'),
+        ]);
+      } catch (caught) {
+        if (!currentDate || !(caught instanceof ApiError) || caught.status !== 0) throw caught;
+        return req<TaxRate[]>('/operations/tax-rates');
+      }
+      if (!rates.every((rate) => Array.isArray(rate.revisions))) {
+        if (!currentDate)
+          throw new ApiError('Tax history for this invoice date is not available in the offline snapshot.', 0);
+        return req<TaxRate[]>('/operations/tax-rates');
+      }
+      return effectiveTaxRates(rates, asOf, configuration);
+    }
+    const filters = new URLSearchParams();
+    if (includeInactive) filters.set('includeInactive', 'true');
+    if (asOf) filters.set('asOf', asOf);
+    const suffix = filters.toString();
+    return req<TaxRate[]>(`/operations/tax-rates${suffix ? `?${suffix}` : ''}`);
+  },
+  taxConfiguration: () => req<TaxConfiguration>('/operations/tax-configuration'),
+  updateTaxConfiguration: (data: { jurisdiction: string }) =>
+    req<TaxConfiguration>('/operations/tax-configuration', 'PATCH', data),
+  createTaxRate: (data: { name: string; rate: number; description?: string; jurisdiction?: string; isDefault?: boolean; effectiveFrom: string }) =>
+    req<TaxRate>('/operations/tax-rates', 'POST', data),
+  updateTaxRate: (id: string, data: { name: string; rate: number; description?: string; jurisdiction?: string; isDefault?: boolean; effectiveFrom: string }) =>
+    req<TaxRate>(`/operations/tax-rates/${id}`, 'PATCH', data),
+  taxRateStatus: (id: string, isActive: boolean, effectiveFrom: string) =>
+    req<TaxRate>(`/operations/tax-rates/${id}/status`, 'PATCH', { isActive, effectiveFrom }),
   branchInventory: async () => {
     const savedReport = await req<BranchInventory>('/operations/branch-inventory');
     // Never apply outbox projections to the cached snapshot object itself: a
@@ -405,7 +502,28 @@ export const operationsApi = {
   products: async (filters: Record<string, string> = {}) => {
     const hasPendingWrites = productWrites().length > 0;
     const serverFilters = hasPendingWrites && !filters.warehouseId ? {} : filters;
-    const products = applyQueuedProductWrites(await req<Product[]>(`/operations/products?${query(serverFilters)}`));
+    let products = applyQueuedProductWrites(await req<Product[]>(`/operations/products?${query(serverFilters)}`));
+    if (isWorkingOffline()) {
+      const currentRates = await operationsApi.taxRates(false, new Date().toISOString().slice(0, 10));
+      const ratesById = new Map(currentRates.map((rate) => [rate.id, rate]));
+      products = products.map((product) => {
+        if (!product.taxRateId) return product;
+        const rate = ratesById.get(product.taxRateId);
+        return rate
+          ? {
+            ...product,
+            taxRate: rate.rate,
+            taxRateVersion: rate.version,
+            taxRateName: rate.name,
+          }
+          : {
+            ...product,
+            taxRate: '0',
+            taxRateVersion: null,
+            taxRateName: 'No tax',
+          };
+      });
+    }
     const search = String(filters.search ?? '').trim().toLowerCase();
     const status = String(filters.status ?? '');
     const category = String(filters.category ?? '').trim().toLowerCase();

@@ -32,6 +32,7 @@ import {
   type Product,
   type ProductDetails,
   type ProductCategory,
+  type TaxConfiguration,
   type TaxRate,
   type Project,
   type ProjectPlan,
@@ -674,6 +675,7 @@ export function InventoryOperationsPage({ view, role, onNavigate }: { view: Oper
         }
       />
       <TaxRatesModal
+        key={taxRatesOpen ? 'open' : 'closed'}
         open={taxRatesOpen}
         rates={taxRates}
         offline={offlineMode}
@@ -1701,9 +1703,26 @@ function TaxRatesModal({
   const [editing, setEditing] = useState<TaxRate | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [configuration, setConfiguration] = useState<TaxConfiguration | null>(null);
+  const [jurisdiction, setJurisdiction] = useState('');
   useEffect(() => {
-    if (open) { setEditing(null); setError(''); }
+    if (!open) return;
+    let active = true;
+    void operationsApi.taxConfiguration()
+      .then((value) => {
+        if (active) {
+          setConfiguration(value);
+          setJurisdiction(value.taxJurisdiction ?? '');
+        }
+      })
+      .catch((caught) => {
+        if (active) setError(caught instanceof Error ? caught.message : 'Unable to load tax configuration');
+      });
+    return () => { active = false; };
   }, [open]);
+  const today = new Date().toISOString().slice(0, 10);
+  const effectiveDate = (rate?: TaxRate) =>
+    rate && rate.effectiveFrom.slice(0, 10) > today ? rate.effectiveFrom.slice(0, 10) : today;
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -1713,6 +1732,9 @@ function TaxRatesModal({
         name: String(form.get('taxRateDisplayName') ?? '').trim(),
         rate: Number(form.get('rate')),
         description: String(form.get('description') ?? '').trim() || undefined,
+        jurisdiction: String(form.get('rateJurisdiction') ?? '').trim(),
+        isDefault: form.get('isDefault') === 'on',
+        effectiveFrom: String(form.get('effectiveFrom') ?? ''),
       };
       if (editing) await operationsApi.updateTaxRate(editing.id, payload);
       else await operationsApi.createTaxRate(payload);
@@ -1723,10 +1745,22 @@ function TaxRatesModal({
       setError(caught instanceof Error ? caught.message : 'Unable to save tax rate');
     } finally { setBusy(false); }
   };
+  const saveConfiguration = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true); setError('');
+    try {
+    const updated = await operationsApi.updateTaxConfiguration({ jurisdiction });
+    setConfiguration(updated);
+    setJurisdiction(updated.taxJurisdiction ?? '');
+    confirmAction('Tax jurisdiction updated');
+    } catch (caught) {
+    setError(caught instanceof Error ? caught.message : 'Unable to update tax jurisdiction');
+    } finally { setBusy(false); }
+  };
   const toggle = async (rate: TaxRate) => {
     setBusy(true); setError('');
     try {
-      await operationsApi.taxRateStatus(rate.id, !rate.isActive);
+      await operationsApi.taxRateStatus(rate.id, !rate.isActive, effectiveDate(rate));
       onChanged();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Unable to update tax rate');
@@ -1736,10 +1770,21 @@ function TaxRatesModal({
     <Modal open={open} onClose={onClose} wide title="Tax rates and treatments" footer={<button className="button button--secondary" onClick={onClose}>Close</button>}>
       <div className="tax-rate-manager">
         {offline && <div className="banking-alert" role="status">Tax rates are read-only offline. Reconnect to make changes.</div>}
-        <p>Configure rates once, assign them to products or services, and use the same treatment on sales documents. Saved invoices and receipts retain their original tax snapshots.</p>
+        <p>Rates are matched to your company country and optional region, and invoices use the version effective on their issue date. Saved invoices and receipts retain their original tax snapshots.</p>
+        <form className="form-grid tax-rate-manager__form" autoComplete="off" onSubmit={(event) => void saveConfiguration(event)}>
+          <label>Company country<input value={configuration?.countryCode ?? '…'} readOnly /></label>
+          <label>Company tax region <small>Optional</small><input value={jurisdiction} onChange={(event) => setJurisdiction(event.target.value)} maxLength={120} placeholder="e.g. Lagos State" /></label>
+          {error && <p className="form-error full" role="alert">{error}</p>}
+          <div className="tax-rate-manager__actions full">
+            <button className="button button--secondary" disabled={busy || offline}>{busy ? 'Saving…' : 'Save company jurisdiction'}</button>
+          </div>
+        </form>
         <form key={editing?.id ?? 'new-tax-rate'} className="form-grid tax-rate-manager__form" autoComplete="off" onSubmit={(event) => void save(event)}>
           <label>Rate name<input name="taxRateDisplayName" autoComplete="off" required maxLength={100} defaultValue={editing?.name ?? ''} placeholder="e.g. Standard VAT" /></label>
           <label>Rate (%)<input name="rate" type="number" min="0" max="100" step=".0001" required defaultValue={editing?.rate ?? ''} /></label>
+          <label>Applies to region <small>Blank means country-wide</small><input name="rateJurisdiction" maxLength={120} defaultValue={editing?.jurisdiction ?? ''} placeholder="e.g. Lagos State" /></label>
+          <label>Effective from<input name="effectiveFrom" type="date" required defaultValue={effectiveDate(editing ?? undefined)} /></label>
+          <label className="tax-rate-manager__default"><input name="isDefault" type="checkbox" defaultChecked={editing?.isDefault ?? false} /> Default sales tax rate for this region</label>
           <label className="full">Description <small>Optional</small><input name="description" maxLength={500} defaultValue={editing?.description ?? ''} placeholder="Tax jurisdiction or treatment notes" /></label>
           {error && <p className="form-error full" role="alert">{error}</p>}
           <div className="tax-rate-manager__actions full">
@@ -1751,7 +1796,7 @@ function TaxRatesModal({
           {!rates.length && <p>No tax rates configured yet.</p>}
           {rates.map((rate) => (
             <article className="tax-rate-manager__row" key={rate.id}>
-              <div><strong>{rate.name}</strong><span>{rate.rate}%{rate.description ? ` · ${rate.description}` : ''}</span></div>
+              <div><strong>{rate.name}{rate.isDefault ? ' · Default' : ''}</strong><span>{rate.rate}% · {rate.jurisdiction || 'Country-wide'} · Effective {rate.effectiveFrom.slice(0, 10)}{rate.description ? ` · ${rate.description}` : ''}</span></div>
               <span className={`tax-rate-status ${rate.isActive ? 'tax-rate-status--active' : 'tax-rate-status--archived'}`}>{rate.isActive ? 'Active' : 'Archived'}</span>
               <div className="inline-actions">
                 <button className="button button--small button--secondary" onClick={() => setEditing(rate)} disabled={busy || offline}>Edit</button>

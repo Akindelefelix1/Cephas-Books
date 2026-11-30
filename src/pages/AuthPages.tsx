@@ -620,7 +620,7 @@ const setupFieldNames = [
     'timezone',
   ],
   ['primaryBranch', 'branchCount', 'departments', 'defaultCostCentre', 'projectTracking'],
-  ['taxCountry', 'vatRegistered', 'salesVatRate', 'taxFrequency', 'taxNotes'],
+  ['taxCountry', 'taxJurisdiction', 'vatRegistered', 'salesVatRate', 'taxFrequency', 'taxNotes'],
   ['inviteEmail', 'inviteRole', 'inviteMessage'],
 ] as const;
 
@@ -784,7 +784,13 @@ export function OnboardingPage({
             aria-busy={saving || loading}
           >
             <div className="form-grid">
-              <SetupFields step={step} data={data} />
+              <SetupFields
+                step={step}
+                data={data}
+                onTaxFieldChange={(field, value) =>
+                  setData((current) => ({ ...current, [field]: value }))
+                }
+              />
             </div>
             <div className="onboarding-actions">
               <div className="onboarding-actions__secondary">
@@ -840,7 +846,19 @@ export function OnboardingPage({
   );
 }
 
-function SetupFields({ step, data }: { step: number; data: SetupData }) {
+function SetupFields({
+  step,
+  data,
+  onTaxFieldChange,
+}: {
+  step: number;
+  data: SetupData;
+  onTaxFieldChange: (field: 'taxCountry' | 'taxJurisdiction' | 'salesVatRate', value: string) => void;
+}) {
+  const taxCountry = data.taxCountry ?? 'Nigeria';
+  const salesVatRate = taxCountry === 'Nigeria'
+    ? data.salesVatRate ?? '7.5%'
+    : 'Configure after setup';
   if (step === 0)
     return (
       <>
@@ -1016,12 +1034,25 @@ function SetupFields({ step, data }: { step: number; data: SetupData }) {
       <>
         <label>
           Tax country
-          <select name="taxCountry" defaultValue={data.taxCountry ?? 'Nigeria'}>
+          <select
+            name="taxCountry"
+            value={taxCountry}
+            onChange={(event) => {
+              const country = event.target.value;
+              onTaxFieldChange('taxCountry', country);
+              onTaxFieldChange('salesVatRate', country === 'Nigeria' ? '7.5%' : 'Configure after setup');
+              onTaxFieldChange('taxJurisdiction', '');
+            }}
+          >
             <option>Nigeria</option>
             <option>Ghana</option>
             <option>Kenya</option>
             <option>South Africa</option>
           </select>
+        </label>
+        <label>
+          Tax jurisdiction <small>Optional state, province, or region</small>
+          <input name="taxJurisdiction" maxLength={120} value={data.taxJurisdiction ?? ''} onChange={(event) => onTaxFieldChange('taxJurisdiction', event.target.value)} placeholder="e.g. Lagos State" />
         </label>
         <label>
           VAT registered?
@@ -1032,11 +1063,18 @@ function SetupFields({ step, data }: { step: number; data: SetupData }) {
         </label>
         <label>
           Default sales VAT rate
-          <select name="salesVatRate" defaultValue={data.salesVatRate ?? '7.5%'}>
-            <option>7.5%</option>
-            <option>0%</option>
-            <option>Exempt</option>
+          <select name="salesVatRate" value={salesVatRate} onChange={(event) => onTaxFieldChange('salesVatRate', event.target.value)}>
+            {taxCountry === 'Nigeria' ? (
+              <>
+                <option>7.5%</option>
+                <option>0%</option>
+                <option>Exempt</option>
+              </>
+            ) : (
+              <option>Configure after setup</option>
+            )}
           </select>
+          {taxCountry !== 'Nigeria' && <small>Configure a verified rate for this country and jurisdiction in Tax rates after setup.</small>}
         </label>
         <label>
           Tax filing frequency
