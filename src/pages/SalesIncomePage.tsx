@@ -294,7 +294,7 @@ export function SalesIncomePage({ view, role, onNavigate, canApproveCredit = fal
   };
   const requestInvoiceSend = async (invoice: Invoice) => {
     if (invoice.status !== 'DRAFT') {
-      void run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer');
+      await run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer');
       return;
     }
     try {
@@ -304,7 +304,7 @@ export function SalesIncomePage({ view, role, onNavigate, canApproveCredit = fal
         if (!canApproveCredit) { setError('This invoice exceeds the customer credit limit and requires an authorized approver.'); return; }
         setCreditApprovalReason(''); setCreditApprovalInvoice(invoice); return;
       }
-      void run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer');
+      await run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer');
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to verify customer credit'); }
   };
   const title: Record<View, string> = {
@@ -1286,7 +1286,6 @@ function InvoicePaper({ invoice }: { invoice: Invoice }) {
               <th>Quantity/hrs</th>
               <th>Rate</th>
               <th>Tax treatment</th>
-              <th>Sales value</th>
               <th>Tax amount</th>
               <th>Line total</th>
             </tr>
@@ -1299,9 +1298,8 @@ function InvoicePaper({ invoice }: { invoice: Invoice }) {
                 <td>{item.quantity}</td>
                 <td>{cash(String(item.unitPrice), invoice.currency)}</td>
                 <td>{item.taxName ?? (item.taxRate ? 'Tax' : 'No tax')} ({item.taxRate ?? 0}%)</td>
-                <td>{cash(String(Number(item.quantity) * Number(item.unitPrice)), invoice.currency)}</td>
                 <td>{cash(String(item.taxAmount ?? Math.max(0, Number(item.lineTotal ?? 0) - Number(item.quantity) * Number(item.unitPrice))), invoice.currency)}</td>
-                <td>{cash(item.lineTotal || String(Number(item.quantity) * Number(item.unitPrice)), invoice.currency)}</td>
+                <td>{cash(String(Number(item.quantity) * Number(item.unitPrice)), invoice.currency)}</td>
               </tr>
             ))}
           </tbody>
@@ -1381,7 +1379,7 @@ function printInvoice(invoice: Invoice) {
   const subtotal =
     invoice.items?.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitPrice), 0) ??
     Number(invoice.subtotal);
-  const fallback = `<article class="invoice-paper"><div class="invoice-paper__accent"></div><div class="invoice-paper__content"><header class="invoice-paper__header"><div class="invoice-paper__brand"><div class="invoice-paper__logo">${safe(initials)}</div><strong>${safe(company)}</strong><span>Professional accounting made simple</span></div><h1>Invoice</h1></header><section class="invoice-paper__parties"><div><b>Bill to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.customer.companyName || invoice.customer.email || 'Valued customer')}</span><span>${safe(invoice.customer.billingAddress)}</span></div><div><b>Ship to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.shippingAddress || invoice.customer.billingAddress || invoice.customer.email || 'As agreed')}</span></div><div class="invoice-paper__details"><b>Details</b><span>Invoice # <strong>${safe(invoice.number)}</strong></span><span>Invoice date <strong>${safe(day(invoice.issueDate))}</strong></span><span>Terms <strong>${safe(terms)}</strong></span><span>Due date <strong>${safe(day(invoice.dueDate))}</strong></span></div></section><table><thead><tr><th>Product/service</th><th>Description</th><th>Quantity/hrs</th><th>Rate</th><th>Sales value</th><th>Tax</th><th>Line total</th></tr></thead><tbody>${(invoice.items || []).map((item) => { const base = Number(item.quantity) * Number(item.unitPrice); const tax = Number(item.taxAmount ?? Math.max(Number(item.lineTotal || base) - base, 0)); const line = Number(item.lineTotal || base + tax); return `<tr><td>${safe(item.name)}</td><td>${safe(item.description)}</td><td>${safe(item.quantity)}</td><td>${safe(cash(String(item.unitPrice), invoice.currency))}</td><td>${safe(cash(String(base), invoice.currency))}</td><td>${safe(`${item.taxName || 'Tax'}${Number(item.taxRate || 0) ? ` (${Number(item.taxRate)}%)` : ''}: ${cash(String(tax), invoice.currency)}`)}</td><td>${safe(cash(String(line), invoice.currency))}</td></tr>`; }).join('')}</tbody></table><footer class="invoice-paper__footer"><div class="invoice-paper__message"><b>Customer message</b><strong>Hello!</strong><p>${safe(invoice.notes || `Thank you for your business. Please remit this invoice by ${day(invoice.dueDate)}.`)}</p></div><div class="invoice-paper__totals"><span>Subtotal <b>${safe(cash(String(subtotal), invoice.currency))}</b></span><span>Sales tax <b>${safe(cash(invoice.taxTotal, invoice.currency))}</b></span><span>Shipping <b>${safe(cash(invoice.shippingAmount || '0', invoice.currency))}</b></span><strong>Total <b>${safe(cash(invoice.total, invoice.currency))}</strong></div></footer><div class="invoice-paper__bottom-line"></div></div></article>`;
+  const fallback = `<article class="invoice-paper"><div class="invoice-paper__accent"></div><div class="invoice-paper__content"><header class="invoice-paper__header"><div class="invoice-paper__brand"><div class="invoice-paper__logo">${safe(initials)}</div><strong>${safe(company)}</strong><span>Professional accounting made simple</span></div><h1>Invoice</h1></header><section class="invoice-paper__parties"><div><b>Bill to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.customer.companyName || invoice.customer.email || 'Valued customer')}</span><span>${safe(invoice.customer.billingAddress)}</span></div><div><b>Ship to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.shippingAddress || invoice.customer.billingAddress || invoice.customer.email || 'As agreed')}</span></div><div class="invoice-paper__details"><b>Details</b><span>Invoice # <strong>${safe(invoice.number)}</strong></span><span>Invoice date <strong>${safe(day(invoice.issueDate))}</strong></span><span>Terms <strong>${safe(terms)}</strong></span><span>Due date <strong>${safe(day(invoice.dueDate))}</strong></span></div></section><table><thead><tr><th>Product/service</th><th>Description</th><th>Quantity/hrs</th><th>Rate</th><th>Tax</th><th>Tax amount</th><th>Line total</th></tr></thead><tbody>${(invoice.items || []).map((item) => { const base = Number(item.quantity) * Number(item.unitPrice); const tax = Number(item.taxAmount ?? Math.max(Number(item.lineTotal || base) - base, 0)); return `<tr><td>${safe(item.name)}</td><td>${safe(item.description)}</td><td>${safe(item.quantity)}</td><td>${safe(cash(String(item.unitPrice), invoice.currency))}</td><td>${safe(`${item.taxName || 'Tax'}${Number(item.taxRate || 0) ? ` (${Number(item.taxRate)}%)` : ''}`)}</td><td>${safe(cash(String(tax), invoice.currency))}</td><td>${safe(cash(String(base), invoice.currency))}</td></tr>`; }).join('')}</tbody></table><footer class="invoice-paper__footer"><div class="invoice-paper__message"><b>Customer message</b><strong>Hello!</strong><p>${safe(invoice.notes || `Thank you for your business. Please remit this invoice by ${day(invoice.dueDate)}.`)}</p></div><div class="invoice-paper__totals"><span>Subtotal <b>${safe(cash(String(subtotal), invoice.currency))}</b></span><span>Sales tax <b>${safe(cash(invoice.taxTotal, invoice.currency))}</b></span><span>Shipping <b>${safe(cash(invoice.shippingAmount || '0', invoice.currency))}</b></span><strong>Total <b>${safe(cash(invoice.total, invoice.currency))}</strong></div></footer><div class="invoice-paper__bottom-line"></div></div></article>`;
   popup.document.write(
     `<html><head><title>Invoice ${invoice.number}</title><style>${invoicePrintCss}</style></head><body>${source?.outerHTML || fallback}<script>window.onload=()=>window.print()</script></body></html>`,
   );
@@ -1825,7 +1823,7 @@ function CreateModal({
               )}
             </label>
             {view === 'invoices' && creditStatus && (() => {
-              const shipping = Number((window.document.querySelector<HTMLInputElement>('input[name="shippingAmount"]')?.value) || 0);
+              const shipping = Number(shippingPreview || 0);
               const exceeds = Number(creditStatus.outstandingBalance) + quotationTotal + shipping > Number(creditStatus.creditLimit);
               return <div className={(exceeds ? 'banking-alert' : 'field-hint') + ' full'} role={exceeds ? 'alert' : 'status'}>
                 Outstanding {cash(creditStatus.outstandingBalance, creditStatus.currency)} · available {cash(creditStatus.availableCredit, creditStatus.currency)}. {exceeds ? 'This invoice would exceed the approved credit limit.' : creditStatus.nearLimit ? 'Customer is approaching the approved credit limit.' : ''}
@@ -1968,15 +1966,15 @@ function CreateModal({
                         </select>
                       </label>
                       <label>
-                        Sales value
-                        <input readOnly value={cash(String(Number(item.quantity || 0) * Number(item.unitPrice || 0)))} aria-label={`Sales value before tax for item ${index + 1}`} />
+                        Line total
+                        <input readOnly value={cash(String(Number(item.quantity || 0) * Number(item.unitPrice || 0)))} aria-label={`Line total for item ${index + 1}`} />
                       </label>
                       <label>
                         Tax amount
                         <input readOnly value={cash(String(Math.round((Number(item.quantity || 0) * Number(item.unitPrice || 0) * Number(item.taxRate || 0) / 100 + Number.EPSILON) * 10000) / 10000))} aria-label={`Tax amount for item ${index + 1}`} />
                       </label>
                       <label>
-                        Line total
+                        Total including tax
                         <input readOnly value={cash(String(Number(item.quantity || 0) * Number(item.unitPrice || 0) + Math.round((Number(item.quantity || 0) * Number(item.unitPrice || 0) * Number(item.taxRate || 0) / 100 + Number.EPSILON) * 10000) / 10000))} aria-label={`Total for item ${index + 1}`} />
                       </label>
                       <button
