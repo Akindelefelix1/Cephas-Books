@@ -22,7 +22,7 @@ import {
   invoicePaymentTermForDays,
   invoicePaymentTermsLabel,
 } from '@/utils/invoice-payment-terms';
-import { operationsApi, type TaxRate } from '@/services/operations';
+import { operationsApi, type Product, type TaxRate } from '@/services/operations';
 import { formatBusinessDate, formatBusinessDateTime } from '@/utils/financial-configuration';
 import { addDaysToDateInput, receivableAgeingLabel, receivableAgeingPeriod, RECEIVABLE_AGEING_PERIODS, todayDateInput } from '@/utils/payment-terms';
 type View = 'customers' | 'quotations' | 'invoices' | 'payments' | 'credit-notes' | 'receivables';
@@ -101,7 +101,21 @@ const queuedPaymentAmount = (invoiceId: string) =>
 const invoiceOutstanding = (invoice: Invoice, includeQueued = false) =>
   Math.max(0, Number(invoice.total) - Number(invoice.paidAmount) - Number(invoice.creditedAmount) -
     (includeQueued ? queuedPaymentAmount(invoice.id) : 0));
-export function SalesIncomePage({ view, role, onNavigate, canApproveCredit = false }: { view: View; role: string; onNavigate: (id: string) => void; canApproveCredit?: boolean }) {
+export function SalesIncomePage({
+  view,
+  role,
+  onNavigate,
+  canApproveCredit = false,
+  canCreateCreditLimit = false,
+  canAdjustCreditLimit = false,
+}: {
+  view: View;
+  role: string;
+  onNavigate: (id: string) => void;
+  canApproveCredit?: boolean;
+  canCreateCreditLimit?: boolean;
+  canAdjustCreditLimit?: boolean;
+}) {
   const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'SALES_MANAGER'].includes(role);
   const [summary, setSummary] = useState<SalesSummary | null>(null),
     [customers, setCustomers] = useState<Customer[]>([]),
@@ -613,6 +627,8 @@ export function SalesIncomePage({ view, role, onNavigate, canApproveCredit = fal
         customerPresetId={customerPresetId}
         customers={customers}
         canApproveCredit={canApproveCredit}
+        canCreateCreditLimit={canCreateCreditLimit}
+        canAdjustCreditLimit={canAdjustCreditLimit}
         projects={projects}
         invoices={invoices.filter(
           (x) => Number(x.total) - Number(x.paidAmount) - Number(x.creditedAmount) > 0,
@@ -672,6 +688,7 @@ export function SalesIncomePage({ view, role, onNavigate, canApproveCredit = fal
         onClose={() => setHistoryCustomer(null)}
         onPreview={setPreviewInvoice}
         canEdit={canEdit}
+        canAdjustCreditLimit={canAdjustCreditLimit}
         onCreateDocument={(target, customer) => {
           sessionStorage.setItem('cephas:customer-document', JSON.stringify({ customerId: customer.id, view: target }));
           setHistoryCustomer(null);
@@ -944,6 +961,7 @@ function CustomerHistoryModal({
   onCreateDocument,
   onAdjustCredit,
   canEdit,
+  canAdjustCreditLimit,
 }: {
   customer: Customer | null;
   invoices: Invoice[];
@@ -954,6 +972,7 @@ function CustomerHistoryModal({
   onPreview: (invoice: Invoice) => void;
   onCreateDocument: (target: 'quotations' | 'invoices', customer: Customer) => void;
   canEdit: boolean;
+  canAdjustCreditLimit: boolean;
   onAdjustCredit: (customer: Customer) => void;
 }) {
   const [creditStatus, setCreditStatus] = useState<Awaited<ReturnType<typeof salesApi.customerCreditStatus>> | null>(null);
@@ -1174,7 +1193,7 @@ function CustomerHistoryModal({
               <div><small>Available credit</small><strong>{creditStatus ? cash(creditStatus.availableCredit, creditStatus.currency) : '—'}</strong></div>
               {creditStatus?.nearLimit && <p className="banking-alert" role="status">Customer has used {creditStatus.usagePercent}% of the approved credit limit.</p>}
               {creditStatus?.exceeded && <p className="form-error" role="alert">Outstanding credit currently exceeds the approved limit.</p>}
-              {canEdit && <button className="button button--secondary button--small" onClick={() => onAdjustCredit(customer)}>Adjust credit limit</button>}
+              {canAdjustCreditLimit && <button className="button button--secondary button--small" onClick={() => onAdjustCredit(customer)}>Adjust credit limit</button>}
               {creditHistoryError && <p className="banking-alert" role="alert">Credit information is incomplete: {creditHistoryError}</p>}
               {!!creditHistory.length && <details className="customer-credit-history"><summary>Credit limit changes ({creditHistory.length})</summary>{creditHistory.map((entry) => <p key={entry.id}><strong>{cash(entry.previousLimit, creditStatus?.currency)} → {cash(entry.newLimit, creditStatus?.currency)}</strong> · {entry.reason}<small>{formatBusinessDateTime(entry.createdAt)} · {entry.actor?.firstName || entry.actor?.email || 'Staff'}</small></p>)}</details>}
               {!!creditOverrides.length && <details className="customer-credit-history"><summary>Credit exceptions approved ({creditOverrides.length})</summary>{creditOverrides.map((entry) => <p key={entry.id}><strong>{entry.targetType} · {entry.targetId}</strong> · {entry.reason}<small>Exposure {cash(entry.existingExposure, creditStatus?.currency)} + requested {cash(entry.requestedAmount, creditStatus?.currency)} · {formatBusinessDateTime(entry.createdAt)} · {entry.approver?.firstName || entry.approver?.email || 'Approver'}</small></p>)}</details>}
@@ -1423,6 +1442,8 @@ function CreateModal({
   projects,
   customers,
   canApproveCredit,
+  canCreateCreditLimit,
+  canAdjustCreditLimit,
   invoices,
   busy,
   error,
@@ -1436,6 +1457,8 @@ function CreateModal({
   projects: Array<{ id: string; code: string; name: string }>;
   customers: Customer[];
   canApproveCredit: boolean;
+  canCreateCreditLimit: boolean;
+  canAdjustCreditLimit: boolean;
   invoices: Invoice[];
   busy: boolean;
   error: string;
@@ -1444,11 +1467,16 @@ function CreateModal({
 }) {
   const document = view === 'quotations' || view === 'invoices';
   const paymentForm = view === 'payments' || view === 'receivables';
+  const canEditCreditLimit = selected ? canAdjustCreditLimit : canCreateCreditLimit;
   const [lineItems, setLineItems] = useState([
     { name: '', description: '', quantity: '', unitPrice: '', taxRateId: '', taxRateVersion: '', taxRate: '0', taxName: 'No tax' },
   ]);
   const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
   const [taxRateLoadError, setTaxRateLoadError] = useState('');
+  const [taxRatesLoadedFor, setTaxRatesLoadedFor] = useState('');
+  const [invoiceProducts, setInvoiceProducts] = useState<Product[]>([]);
+  const [invoiceProductsLoadError, setInvoiceProductsLoadError] = useState('');
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>(['']);
   const taxDefaultsLoaded = useRef(false);
   const appliedDefaultTaxRateId = useRef('');
   const [customerSelect, setCustomerSelect] = useState(customerPresetId);
@@ -1485,6 +1513,7 @@ function CreateModal({
   useEffect(() => {
     if (!open || !document) return;
     let active = true;
+    const loadedFor = view === 'invoices' ? invoiceIssueDate : 'current';
     void operationsApi.taxRates(false, view === 'invoices' ? invoiceIssueDate : undefined).then((rates) => {
       if (!active) return;
       setTaxRates(rates);
@@ -1505,6 +1534,7 @@ function CreateModal({
       }));
       appliedDefaultTaxRateId.current = defaultRate?.id ?? '';
       taxDefaultsLoaded.current = true;
+      setTaxRatesLoadedFor(loadedFor);
     }).catch((caught) => {
       if (!active) return;
       setTaxRateLoadError(caught instanceof Error ? caught.message : 'Tax rates for this invoice date could not be loaded.');
@@ -1512,10 +1542,51 @@ function CreateModal({
     });
     return () => { active = false; };
   }, [open, document, view, invoiceIssueDate]);
+  useEffect(() => {
+    if (!open || !document) return;
+    let active = true;
+    void operationsApi.products({ status: 'active' }).then((products) => {
+      if (!active) return;
+      setInvoiceProducts(products.filter((product) => product.isActive));
+      setInvoiceProductsLoadError('');
+    }).catch((caught) => {
+      if (!active) return;
+      setInvoiceProducts([]);
+      setInvoiceProductsLoadError(caught instanceof Error ? caught.message : 'Saved products could not be loaded.');
+    });
+    return () => { active = false; };
+  }, [open, document]);
   const selectedCustomerForInvoice = customers.find((customer) => customer.id === customerSelect);
   const selectedInvoiceTerms = invoiceTerms ?? invoicePaymentTermForDays(selectedCustomerForInvoice?.paymentTermsDays ?? 30);
   const invoiceTermsDays = selectedInvoiceTerms.days;
   const invoiceDuePreview = addDaysToDateInput(invoiceIssueDate, invoiceTermsDays);
+  const taxRateRequestKey = view === 'invoices' ? invoiceIssueDate : 'current';
+  const taxRatesReady = taxRatesLoadedFor === taxRateRequestKey;
+  const invoiceTaxRates = taxRatesReady ? taxRates : [];
+  const invalidTaxTreatment = taxRatesReady && lineItems.some((item, index) => {
+    const product = invoiceProducts.find((entry) => entry.id === selectedProductIds[index]);
+    const rateId = product ? product.taxRateId : item.taxRateId;
+    return Boolean(rateId && !invoiceTaxRates.some((rate) => rate.id === rateId));
+  });
+  const productTaxMessage = invalidTaxTreatment
+    ? 'A selected tax treatment is not active for this invoice date. Choose a valid treatment before saving.'
+    : '';
+  const invoiceLineItems = lineItems.map((item, index) => {
+    const product = invoiceProducts.find((entry) => entry.id === selectedProductIds[index]);
+    if (!product && !item.taxRateId) return item;
+    const rateId = product ? product.taxRateId : item.taxRateId;
+    const rate = rateId
+      ? invoiceTaxRates.find((entry) => entry.id === rateId)
+      : undefined;
+    const legacyTax = Boolean(product && !product.taxRateId && Number(product.taxRate) > 0);
+    return {
+      ...item,
+      taxRateId: rate?.id ?? '',
+      taxRateVersion: rate ? String(rate.version) : '',
+      taxRate: rate?.rate ?? (legacyTax && product ? product.taxRate : '0'),
+      taxName: rate?.name ?? (legacyTax && product ? product.taxRateName ?? 'Custom tax' : 'No tax'),
+    };
+  });
   useEffect(() => {
     setCreditStatus(null); setCreditStatusError(''); setApproveCredit(false); setApprovalReason('');
     if (!open || view !== 'invoices' || !customerSelect) return;
@@ -1540,8 +1611,34 @@ function CreateModal({
     setLineItems((items) =>
       items.map((item, itemIndex) => (itemIndex === index ? { ...item, [field]: value } : item)),
     );
-  const taxableSubtotal = lineItems.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unitPrice || 0), 0);
-  const quotationTax = lineItems.reduce((sum, item) => {
+  const selectInvoiceProduct = (index: number, productId: string) => {
+    setSelectedProductIds((ids) => ids.map((id, itemIndex) => itemIndex === index ? productId : id));
+    const product = invoiceProducts.find((item) => item.id === productId);
+    if (!product) {
+      setLineItems((items) => items.map((item, itemIndex) => itemIndex === index
+        ? invoiceLineItems[index] ?? item
+        : item));
+      return;
+    }
+    const rate = product.taxRateId && taxRatesReady
+      ? invoiceTaxRates.find((entry) => entry.id === product.taxRateId)
+      : undefined;
+    const legacyTax = !product.taxRateId && Number(product.taxRate) > 0;
+    setLineItems((items) => items.map((item, itemIndex) => itemIndex === index
+      ? {
+          ...item,
+          name: product.name,
+          description: product.description || product.name,
+          unitPrice: product.salePrice,
+          taxRateId: rate?.id ?? '',
+          taxRateVersion: rate ? String(rate.version) : '',
+          taxRate: rate?.rate ?? (legacyTax ? product.taxRate : '0'),
+          taxName: rate?.name ?? (legacyTax ? product.taxRateName ?? 'Custom tax' : 'No tax'),
+        }
+      : item));
+  };
+  const taxableSubtotal = invoiceLineItems.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unitPrice || 0), 0);
+  const quotationTax = invoiceLineItems.reduce((sum, item) => {
     const base = Number(item.quantity || 0) * Number(item.unitPrice || 0);
     return sum + Math.round((base * Number(item.taxRate || 0) / 100 + Number.EPSILON) * 10000) / 10000;
   }, 0);
@@ -1642,6 +1739,17 @@ function CreateModal({
             setCreditCheckMessage('Sending an invoice requires an online credit limit check. Save it as a draft and send after reconnecting.');
             return;
           }
+          const selectedTaxedProduct = selectedProductIds.some((id) =>
+            invoiceProducts.some((product) => product.id === id && Boolean(product.taxRateId)),
+          );
+          if (document && selectedTaxedProduct && !taxRatesReady) {
+            setCreditCheckMessage('Wait for date-effective tax rates to load before saving an invoice with a configured product tax.');
+            return;
+          }
+          if (document && productTaxMessage) {
+            setCreditCheckMessage(productTaxMessage);
+            return;
+          }
           if (view === 'invoices' && intent === 'send' && creditStatus &&
             Number(creditStatus.outstandingBalance) + quotationTotal + Number(get('shippingAmount') || 0) > Number(creditStatus.creditLimit) &&
             (!canApproveCredit || !approveCredit || !approvalReason.trim())) {
@@ -1660,20 +1768,23 @@ function CreateModal({
               return;
             }
           }
-          if (view === 'customers')
+          if (view === 'customers' && canEditCreditLimit)
             if (selected && (get('creditFacility') === 'CASH_ONLY' ? 0 : Number(get('creditLimit') || 0)) !== Number(selected.creditLimit ?? 0) && !get('creditLimitReason').trim()) {
               const reasonField = e.currentTarget.querySelector<HTMLInputElement>('input[name="creditLimitReason"]');
               reasonField?.setCustomValidity('Enter a reason for changing the credit limit.');
               reasonField?.reportValidity();
               return;
             }
-          if (view === 'customers' && get('creditFacility') === 'CREDIT' && Number(get('creditLimit')) <= 0) {
+          if (view === 'customers' && canEditCreditLimit && get('creditFacility') === 'CREDIT' && Number(get('creditLimit')) <= 0) {
             const limitField = e.currentTarget.querySelector<HTMLInputElement>('input[name="creditLimit"]');
             limitField?.setCustomValidity('Enter a positive approved limit or choose cash-only.');
             limitField?.reportValidity();
             return;
           }
-          if (view === 'customers')
+          if (view === 'customers') {
+            const requestedCreditLimit = canEditCreditLimit
+              ? (get('creditFacility') === 'CASH_ONLY' ? 0 : Number(get('creditLimit')))
+              : Number(selected?.creditLimit ?? 0);
             submit({
               name: get('name'),
               displayName: get('displayName'),
@@ -1682,10 +1793,13 @@ function CreateModal({
               companyName: get('companyName') || undefined,
               billingAddress: get('billingAddress') || undefined,
               paymentTermsDays: Number(get('paymentTermsDays') || 30),
-              creditLimit: get('creditFacility') === 'CASH_ONLY' ? 0 : Number(get('creditLimit')),
+              ...(canEditCreditLimit &&
+                (!selected || requestedCreditLimit !== Number(selected.creditLimit ?? 0))
+                ? { creditLimit: requestedCreditLimit }
+                : {}),
               ...(get('creditLimitReason').trim() ? { creditLimitReason: get('creditLimitReason').trim() } : {}),
             });
-          else if (document)
+          } else if (document)
             submit({
               customerId: get('customerId'),
               ...(view === 'invoices' && get('projectId') ? { projectId: get('projectId') } : {}),
@@ -1700,7 +1814,7 @@ function CreateModal({
                     shippingAddress: get('shippingAddress') || undefined,
                     shippingAmount: Number(get('shippingAmount')),
                   }),
-              items: lineItems.map((item) => ({
+              items: invoiceLineItems.map((item) => ({
                 ...item,
                 quantity: Number(item.quantity),
                 unitPrice: Number(item.unitPrice),
@@ -1766,6 +1880,7 @@ function CreateModal({
                 name="creditFacility"
                 value={creditFacility}
                 onChange={(event) => setCreditFacility(event.target.value as 'CASH_ONLY' | 'CREDIT')}
+                disabled={!canEditCreditLimit}
               >
                 <option value="CASH_ONLY">Cash-only — no credit facility</option>
                 <option value="CREDIT">Approved credit facility</option>
@@ -1779,15 +1894,16 @@ function CreateModal({
                 min={creditFacility === 'CREDIT' ? '0.0001' : '0'}
                 step="0.0001"
                 required={creditFacility === 'CREDIT'}
-                disabled={creditFacility === 'CASH_ONLY'}
+                disabled={!canEditCreditLimit || creditFacility === 'CASH_ONLY'}
                 defaultValue={selected?.creditLimit ?? '0'}
                 onChange={(event) => event.currentTarget.setCustomValidity('')}
               />
               <small>{creditFacility === 'CASH_ONLY' ? 'Credit transactions will be blocked unless an authorized exception is approved.' : 'Credit transactions are limited to this approved amount.'}</small>
+              {!canEditCreditLimit && <small>You do not have permission to change this customer credit facility.</small>}
             </label>
             <label>
-              Credit limit adjustment reason <small>{selected ? 'Required when changed' : 'Optional'}</small>
-              <input name="creditLimitReason" maxLength={1000} onChange={(event) => event.currentTarget.setCustomValidity('')} placeholder="Reason for setting or changing the limit" />
+              {selected ? 'Credit limit adjustment reason' : 'Initial credit limit reason'} <small>{selected ? 'Required when changed' : 'Optional'}</small>
+              <input name="creditLimitReason" maxLength={1000} disabled={!canEditCreditLimit} onChange={(event) => event.currentTarget.setCustomValidity('')} placeholder="Reason for setting or changing the limit" />
             </label>
             <label className="full">
               <span className="field-label">
@@ -1931,10 +2047,27 @@ function CreateModal({
                     <span>{view === 'invoices' ? 'Invoice' : 'Quotation'} items</span>
                     <small>Add as many line items as needed.</small>
                   </div>
-                  {isWorkingOffline() && !taxRates.length && <div className="banking-alert" role="status">No configured tax rates are saved on this device. No-tax, tax-exempt, and zero-rated treatments remain available; reconnect and refresh the offline workspace to use configured rates.</div>}
+                  {isWorkingOffline() && !invoiceTaxRates.length && <div className="banking-alert" role="status">No configured tax rates are saved on this device. No-tax, tax-exempt, and zero-rated treatments remain available; reconnect and refresh the offline workspace to use configured rates.</div>}
                   {taxRateLoadError && <div className="banking-alert" role="alert">{taxRateLoadError}</div>}
-                  {lineItems.map((item, index) => (
+                  {invoiceProductsLoadError && <div className="banking-alert" role="alert">{invoiceProductsLoadError} You can still enter line items manually.</div>}
+                  {productTaxMessage && <div className="banking-alert" role="alert">{productTaxMessage}</div>}
+                  {invoiceLineItems.map((item, index) => (
                     <div className={`invoice-line-editor__row ${view === 'quotations' ? 'quotation-item-row' : ''}`} key={index}>
+                      <label>
+                        Saved product or service
+                        <select
+                          aria-label={`Select saved product or service for item ${index + 1}`}
+                          value={selectedProductIds[index] ?? ''}
+                          onChange={(event) => selectInvoiceProduct(index, event.target.value)}
+                        >
+                          <option value="">Manual line item</option>
+                          {invoiceProducts.map((product) => (
+                            <option key={product.id} value={product.id}>
+                              {product.name} · {product.sku} · {cash(product.salePrice)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                       <label>
                         {view === 'quotations' ? 'Item Name' : 'Name'}
                         <input
@@ -1979,19 +2112,20 @@ function CreateModal({
                           value={item.taxRateId || (item.taxName === 'Tax-exempt' ? '__TAX_EXEMPT__' : item.taxName === 'Zero-rated' ? '__ZERO_RATED__' : '')}
                           onChange={(event) => {
                             const treatment = event.target.value;
-                            const rate = taxRates.find((option) => option.id === treatment);
+                            const rate = invoiceTaxRates.find((option) => option.id === treatment);
                             const specialName = treatment === '__TAX_EXEMPT__'
                               ? 'Tax-exempt'
                               : treatment === '__ZERO_RATED__' ? 'Zero-rated' : undefined;
                             setLineItems((items) => items.map((row, rowIndex) => rowIndex === index
                               ? { ...row, taxRateId: rate?.id ?? '', taxRateVersion: rate ? String(rate.version) : '', taxRate: rate?.rate ?? '0', taxName: rate?.name ?? specialName ?? 'No tax' }
                               : row));
+                            setSelectedProductIds((ids) => ids.map((id, rowIndex) => rowIndex === index ? '' : id));
                           }}
                         >
                           <option value="">No tax applied (0%)</option>
                           <option value="__TAX_EXEMPT__">Tax-exempt (0%)</option>
                           <option value="__ZERO_RATED__">Zero-rated (0%)</option>
-                          {taxRates.map((rate) => <option key={rate.id} value={rate.id}>{rate.name} · {rate.rate}%{rate.isDefault ? ' · Default' : ''}</option>)}
+                          {invoiceTaxRates.map((rate) => <option key={rate.id} value={rate.id}>{rate.name} · {rate.rate}%{rate.isDefault ? ' · Default' : ''}</option>)}
                         </select>
                       </label>
                       <label>
@@ -2011,11 +2145,12 @@ function CreateModal({
                         className="icon-button"
                         aria-label={`Remove item ${index + 1}`}
                         disabled={lineItems.length === 1}
-                        onClick={() =>
+                        onClick={() => {
                           setLineItems((items) =>
                             items.filter((_, itemIndex) => itemIndex !== index),
-                          )
-                        }
+                          );
+                          setSelectedProductIds((ids) => ids.filter((_, itemIndex) => itemIndex !== index));
+                        }}
                       >
                         <Trash2 size={16} />
                       </button>
@@ -2024,11 +2159,11 @@ function CreateModal({
                   <button
                     type="button"
                     className="invoice-line-editor__add"
-                    onClick={() =>
+                    onClick={() => {
                       setLineItems((items) => [
                         ...items,
                         (() => {
-                          const defaultRate = taxRates.find((rate) => rate.isDefault);
+                          const defaultRate = invoiceTaxRates.find((rate) => rate.isDefault);
                           return {
                             name: '', description: '', quantity: '', unitPrice: '',
                             taxRateId: defaultRate?.id ?? '',
@@ -2037,8 +2172,9 @@ function CreateModal({
                             taxName: defaultRate?.name ?? 'No tax',
                           };
                         })(),
-                      ])
-                    }
+                      ]);
+                      setSelectedProductIds((ids) => [...ids, '']);
+                    }}
                   >
                     <Plus size={16} /> Add another item
                   </button>

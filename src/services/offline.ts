@@ -92,7 +92,7 @@ function expectedOfflineReads(profile?: { role?: string; customRoleId?: string; 
     if (path.startsWith('/accounting/')) return can('accounting.view');
     if (path.startsWith('/operations/')) {
       if (['/operations/products?', '/operations/tax-rates', '/operations/tax-rates?includeInactive=true', '/operations/tax-configuration', '/operations/warehouses?'].includes(path))
-        return can('inventory.view') || can('sales.view');
+        return can('inventory.view') || can('sales.view') || can('tax.manage');
       return can('inventory.view');
     }
     if (path.startsWith('/commerce/')) {

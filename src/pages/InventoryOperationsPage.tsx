@@ -66,7 +66,17 @@ const titles: Record<OperationsView, string> = {
   'project-ai': 'Project management AI',
 };
 
-export function InventoryOperationsPage({ view, role, onNavigate }: { view: OperationsView; role: string; onNavigate: (id: string) => void }) {
+export function InventoryOperationsPage({
+  view,
+  role,
+  canManageTax = false,
+  onNavigate,
+}: {
+  view: OperationsView;
+  role: string;
+  canManageTax?: boolean;
+  onNavigate: (id: string) => void;
+}) {
   const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'INVENTORY_MANAGER'].includes(role);
   const offlineMode = isWorkingOffline();
   const canApprove = canEdit || role === 'APPROVER';
@@ -431,7 +441,7 @@ export function InventoryOperationsPage({ view, role, onNavigate }: { view: Oper
               <BarChart3 size={17} /> Monthly stock insights
             </button>
           )}
-          {view === 'products' && canEdit && (
+          {view === 'products' && canManageTax && (
             <button className="button button--secondary" onClick={() => { setTaxRatesOpen(true); setError(''); void refreshTaxRates(); }} disabled={offlineMode} title={offlineMode ? 'Connect to manage tax rates.' : undefined}>
               Manage tax rates
             </button>

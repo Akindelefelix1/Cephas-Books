@@ -421,7 +421,7 @@
 }
 .invoice-line-editor__row {
   display: grid;
-  grid-template-columns: minmax(95px, 1.2fr) minmax(120px, 1.5fr) minmax(60px, .65fr) minmax(75px, .8fr) minmax(105px, 1.05fr) repeat(3, minmax(85px, .9fr)) 32px;
+  grid-template-columns: minmax(120px, 1.35fr) minmax(95px, 1.2fr) minmax(120px, 1.5fr) minmax(60px, .65fr) minmax(75px, .8fr) minmax(105px, 1.05fr) repeat(3, minmax(85px, .9fr)) 32px;
   gap: 9px;
   align-items: end;
   margin-top: 9px;
@@ -2288,8 +2288,8 @@
   .quotation-item-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
-  .invoice-line-editor__row > label:nth-child(5),
-  .invoice-line-editor__row > label:nth-child(8) {
+  .invoice-line-editor__row > label:nth-child(6),
+  .invoice-line-editor__row > label:nth-child(9) {
     grid-column: 1 / -1;
   }
   .invoice-line-editor__row > label,
@@ -2307,14 +2307,13 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 9px;
   }
-  .invoice-line-editor__row:not(.quotation-item-row) > label:nth-child(-n + 2) {
+  .invoice-line-editor__row:not(.quotation-item-row) > label:nth-child(-n + 3) {
     grid-column: 1 / -1;
   }
   .invoice-line-editor__row:not(.quotation-item-row) > .icon-button {
     justify-self: end;
   }
-  .quotation-item-row label:nth-child(1),
-  .quotation-item-row label:nth-child(2) {
+  .quotation-item-row label:nth-child(-n + 3) {
     grid-column: 1 / -1;
   }
   .quotation-item {
@@ -2350,9 +2349,7 @@
   .quotation-item-row {
     grid-template-columns: minmax(0, 1fr);
   }
-  .invoice-line-editor__row > label,
-  .invoice-line-editor__row > label:nth-child(5),
-  .invoice-line-editor__row > label:nth-child(8) {
+  .invoice-line-editor__row > label {
     grid-column: 1;
   }
   .invoice-line-editor__row > .icon-button {

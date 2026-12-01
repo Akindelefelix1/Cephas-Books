@@ -49,6 +49,8 @@ const rolePermissionGroups = [
     permissions: [
       { key: 'sales.view', label: 'View' },
       { key: 'sales.manage', label: 'Manage' },
+      { key: 'credit.limit.create', label: 'Set initial customer credit limits' },
+      { key: 'credit.limit.adjust', label: 'Adjust existing customer credit limits' },
       { key: 'credit.limit.approve', label: 'Approve customer credit limit exceptions' },
     ],
   },
@@ -71,6 +73,7 @@ const rolePermissionGroups = [
     permissions: [
       { key: 'inventory.view', label: 'View' },
       { key: 'inventory.manage', label: 'Manage' },
+      { key: 'tax.manage', label: 'Manage tax rates and company tax jurisdiction (also assign Inventory: View)' },
     ],
   },
   {

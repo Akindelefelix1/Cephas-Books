@@ -567,6 +567,20 @@ export async function authorizedRequest<T>(path: string, init: RequestInit = {})
     if (isWorkingOffline()) {
       if (/^\/operations\/tax-(?:rates|configuration)(?:\/|$)/.test(path))
         throw new ApiError('Connect to the internet to change tax rates or company tax jurisdiction.', 0);
+      if (
+        (path === '/customers' && method === 'POST') ||
+        (method === 'PATCH' && /^\/customers\/[^/?]+$/.test(path))
+      ) {
+        try {
+          const body = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+          const hasCreditLimit = Object.prototype.hasOwnProperty.call(body, 'creditLimit');
+          if (hasCreditLimit && (method === 'PATCH' || Number(body.creditLimit) > 0))
+            throw new ApiError('Customer credit-limit changes require an internet connection for authorization and audit recording.', 0);
+        } catch (caught) {
+          if (caught instanceof ApiError) throw caught;
+          throw new ApiError('Unable to queue this customer change because its request body is invalid.', 0);
+        }
+      }
       if (/^\/accounting\/assets\/[^/]+\/depreciation(?:\/settings)?$/.test(path))
         throw new ApiError('Connect to the internet to change asset depreciation settings or post its journal entry.', 0);
       if (path === '/accounting/records' && method === 'POST') {

@@ -429,6 +429,14 @@ export function App() {
             (!identity.customRoleId && ['OWNER', 'ADMIN', 'APPROVER'].includes(identity.role)) ||
             identity.permissions.includes('credit.limit.approve')
           }
+          canCreateCreditLimit={
+            (!identity.customRoleId && ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(identity.role)) ||
+            identity.permissions.includes('credit.limit.create')
+          }
+          canAdjustCreditLimit={
+            (!identity.customRoleId && ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(identity.role)) ||
+            identity.permissions.includes('credit.limit.adjust')
+          }
           onNavigate={navigate}
         />
       );
@@ -508,6 +516,10 @@ export function App() {
           key={active}
           view={active as OperationsView}
           role={roleFor('inventory.manage')}
+          canManageTax={
+            (!identity.customRoleId && ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(identity.role)) ||
+            identity.permissions.includes('tax.manage')
+          }
           onNavigate={navigate}
         />
       );
