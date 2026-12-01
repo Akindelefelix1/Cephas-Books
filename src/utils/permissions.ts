@@ -76,6 +76,7 @@ const permissionImplies: Record<string, string[]> = {
   'banking.accounts.view': ['banking.manage', 'banking.accounts.manage'],
   'banking.transactions.view': ['banking.manage', 'banking.transactions.manage'],
   'banking.reconciliation.view': ['banking.manage', 'banking.reconciliation.manage'],
+  'reports.view': ['reports.export', 'reports.manage'],
 };
 
 const permissionedSystemRoles = new Set([

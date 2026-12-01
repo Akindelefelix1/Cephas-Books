@@ -81,6 +81,7 @@ const rolePermissionGroups = [
     permissions: [
       { key: 'reports.view', label: 'View' },
       { key: 'reports.export', label: 'Export' },
+      { key: 'reports.manage', label: 'Manage saved reports and workbook connections' },
     ],
   },
   { module: 'Approvals', permissions: [{ key: 'approvals.review', label: 'Review' }] },

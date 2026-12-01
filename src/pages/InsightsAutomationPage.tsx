@@ -93,17 +93,32 @@ function printReport(
   popup.document.close();
 }
 
-export function InsightsAutomationPage({ view, role }: { view: InsightsView; role: string }) {
-  const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'FINANCE_MANAGER'].includes(role);
-  if (view === 'ai-assistant') return <AiPage canManage={canEdit} />;
+export function InsightsAutomationPage({
+  view,
+  canManage,
+  canExport,
+  canDelete,
+}: {
+  view: InsightsView;
+  canManage: boolean;
+  canExport: boolean;
+  canDelete: boolean;
+}) {
+  if (view === 'ai-assistant') return <AiPage canManage={canManage} />;
   if (view === 'custom-reports')
-    return <SavedReportsPage canEdit={canEdit} canDelete={['OWNER', 'ADMIN'].includes(role)} />;
+    return (
+      <SavedReportsPage
+        canEdit={canManage}
+        canDelete={canDelete}
+        canExport={canExport}
+      />
+    );
   if (view === 'excel-sync')
-    return <SyncPage canEdit={canEdit} canDelete={['OWNER', 'ADMIN'].includes(role)} />;
-  return <ReportingPage analytics={view === 'analytics'} />;
+    return <SyncPage canEdit={canManage} canDelete={canDelete} />;
+  return <ReportingPage analytics={view === 'analytics'} canExport={canExport} />;
 }
 
-function ReportingPage({ analytics }: { analytics: boolean }) {
+function ReportingPage({ analytics, canExport }: { analytics: boolean; canExport: boolean }) {
   const [data, setData] = useState<InsightReport | InsightAnalytics | null>(null),
     [details, setDetails] = useState<InsightReportData | null>(null),
     [loading, setLoading] = useState(true),
@@ -212,14 +227,16 @@ function ReportingPage({ analytics }: { analytics: boolean }) {
               : 'Review current financial reports from connected business records.'}
           </p>
         </div>
-        <div className="page-header__actions">
-          <button className="button button--secondary" disabled={!data} onClick={printCurrent}>
-            <Printer size={17} /> Print
-          </button>
-          <button className="button button--secondary" disabled={!data} onClick={exportCurrent}>
-            <Download size={17} /> Download CSV
-          </button>
-        </div>
+        {canExport && (
+          <div className="page-header__actions">
+            <button className="button button--secondary" disabled={!data} onClick={printCurrent}>
+              <Printer size={17} /> Print
+            </button>
+            <button className="button button--secondary" disabled={!data} onClick={exportCurrent}>
+              <Download size={17} /> Download CSV
+            </button>
+          </div>
+        )}
       </div>
       <section className="panel">
         <div className="banking-filters financial-period-filters">
@@ -415,7 +432,15 @@ function ReportingPage({ analytics }: { analytics: boolean }) {
   );
 }
 
-function SavedReportsPage({ canEdit, canDelete }: { canEdit: boolean; canDelete: boolean }) {
+function SavedReportsPage({
+  canEdit,
+  canDelete,
+  canExport,
+}: {
+  canEdit: boolean;
+  canDelete: boolean;
+  canExport: boolean;
+}) {
   const [rows, setRows] = useState<SavedReport[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
@@ -579,16 +604,22 @@ function SavedReportsPage({ canEdit, canDelete }: { canEdit: boolean; canDelete:
         onClose={() => setOpen(false)}
         onSave={(data) => void run(() => insightsApi.createReport(data), 'Custom report saved')}
       />
-      <ReportPreview value={preview} onClose={() => setPreview(null)} />
+      <ReportPreview
+        value={preview}
+        canExport={canExport}
+        onClose={() => setPreview(null)}
+      />
     </>
   );
 }
 
 function ReportPreview({
   value,
+  canExport,
   onClose,
 }: {
   value: { report: SavedReport; data: InsightReportData } | null;
+  canExport: boolean;
   onClose: () => void;
 }) {
   if (!value) return null;
@@ -603,21 +634,25 @@ function ReportPreview({
       onClose={onClose}
       footer={
         <>
-          <button className="button button--secondary" onClick={() => printReport(
-            report.name,
-            `${label} · ${report.dateFrom ? `${date(report.dateFrom)} to ${report.dateTo ? date(report.dateTo) : 'present'}` : 'All time'}`,
-            data.columns,
-            rows,
-          )}>
-            <Printer size={16} /> Print
-          </button>
-          <button className="button button--secondary" onClick={() => exportReport(
-            `${report.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`,
-            data.columns,
-            rows,
-          )}>
-            <Download size={16} /> Download CSV
-          </button>
+          {canExport && (
+            <button className="button button--secondary" onClick={() => printReport(
+              report.name,
+              `${label} · ${report.dateFrom ? `${date(report.dateFrom)} to ${report.dateTo ? date(report.dateTo) : 'present'}` : 'All time'}`,
+              data.columns,
+              rows,
+            )}>
+              <Printer size={16} /> Print
+            </button>
+          )}
+          {canExport && (
+            <button className="button button--secondary" onClick={() => exportReport(
+              `${report.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`,
+              data.columns,
+              rows,
+            )}>
+              <Download size={16} /> Download CSV
+            </button>
+          )}
           <button className="button" onClick={onClose}>Done</button>
         </>
       }

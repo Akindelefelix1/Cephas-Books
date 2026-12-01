@@ -351,6 +351,12 @@ export function App() {
   if (view === 'app' && !identityReady) return <LoadingState label="Loading your workspace…" />;
   const roleFor = (managePermission: string) =>
     identity.customRoleId ? (can(identity, managePermission) ? 'ADMIN' : 'AUDITOR') : identity.role;
+  const canManageReports = identity.customRoleId
+    ? identity.permissions.includes('reports.manage')
+    : ['OWNER', 'ADMIN', 'ACCOUNTANT', 'FINANCE_MANAGER'].includes(identity.role);
+  const canExportReports = can(identity, 'reports.export');
+  const canDeleteReports =
+    !identity.customRoleId && ['OWNER', 'ADMIN'].includes(identity.role);
   const content = (() => {
     if (!canAccessRoute(identity, active))
       return (
@@ -531,7 +537,9 @@ export function App() {
         <InsightsAutomationPage
           key={active}
           view={active as InsightsView}
-          role={roleFor('reports.export')}
+          canManage={canManageReports}
+          canExport={canExportReports}
+          canDelete={canDeleteReports}
         />
       );
     if (['documents', 'approvals', 'notifications', 'workflows'].includes(active))

@@ -1540,6 +1540,7 @@ const rolePermissions = [
   ['tax.manage', 'Manage tax rates and company tax jurisdiction (also assign Inventory: View)'],
   ['reports.view', 'View reports'],
   ['reports.export', 'Export reports'],
+  ['reports.manage', 'Manage saved reports and workbook connections'],
   ['approvals.review', 'Review approvals'],
   ['users.view', 'View users'],
   ['users.manage', 'Manage users'],

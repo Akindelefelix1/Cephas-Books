@@ -71,7 +71,11 @@ function expectedOfflineReads(profile?: { role?: string; customRoleId?: string; 
   const custom = Boolean(profile?.customRoleId);
   const permissionedSystemRole = ['FINANCE_MANAGER', 'SALES_MANAGER', 'INVENTORY_MANAGER'].includes(role);
   const permissions = new Set(profile?.permissions ?? []);
-  const can = (permission: string) => (!custom && !permissionedSystemRole) || permissions.has(permission);
+  const can = (permission: string) =>
+    (!custom && !permissionedSystemRole) ||
+    permissions.has(permission) ||
+    (permission === 'reports.view' &&
+      (permissions.has('reports.export') || permissions.has('reports.manage')));
   return OFFLINE_WORKSPACE_READS.filter((path) => {
     if (path === '/organizations/current/onboarding') return true;
     if (path.startsWith('/organizations/current/admin') || path === '/workflow/rules?') return can('settings.manage');
