@@ -995,13 +995,40 @@ function CustomerHistoryModal({
     try {
       const data = JSON.parse(entry.body) as Record<string, unknown>;
       if (data.sendEmail !== true || data.customerId !== customer.id || typeof data.issueDate !== 'string' || typeof data.dueDate !== 'string' || !Array.isArray(data.items)) return [];
-      const totals = data.items.reduce((sum: { subtotal: number; taxTotal: number }, rawItem: unknown) => {
+      const roundAmount = (amount: number) => Math.round((amount + Number.EPSILON) * 10000) / 10000;
+      const items = data.items.map((rawItem) => {
+        if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return null;
         const item = rawItem as Record<string, unknown>;
-        const base = Number(item.quantity) * Number(item.unitPrice);
-        const tax = Math.round((base * Number(item.taxRate ?? 0) / 100 + Number.EPSILON) * 10000) / 10000;
-        return { subtotal: sum.subtotal + base, taxTotal: sum.taxTotal + tax };
-      }, { subtotal: 0, taxTotal: 0 });
-      const total = totals.subtotal + totals.taxTotal + Number(data.shippingAmount ?? 0);
+        const quantity = Number(item.quantity);
+        const unitPrice = Number(item.unitPrice);
+        const taxRate = Number(item.taxRate ?? 0);
+        if (!Number.isFinite(quantity) || quantity <= 0 ||
+          !Number.isFinite(unitPrice) || unitPrice < 0 ||
+          !Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) return null;
+        const lineTotal = roundAmount(quantity * unitPrice);
+        const taxAmount = roundAmount(lineTotal * taxRate / 100);
+        return {
+          name: typeof item.name === 'string' ? item.name : '',
+          description: typeof item.description === 'string' ? item.description : '',
+          quantity,
+          unitPrice,
+          taxRate,
+          taxRateId: typeof item.taxRateId === 'string' ? item.taxRateId : null,
+          taxRateVersion: typeof item.taxRateVersion === 'number' ? item.taxRateVersion : null,
+          taxName: typeof item.taxName === 'string' ? item.taxName : (taxRate > 0 ? 'Custom tax' : 'No tax'),
+          taxAmount,
+          lineTotal: String(lineTotal),
+        };
+      });
+      const validItems = items.filter((item): item is Exclude<typeof item, null> => item !== null);
+      if (validItems.length !== items.length) return [];
+      const totals = validItems.reduce((sum, item) => ({
+        subtotal: sum.subtotal + Number(item.lineTotal),
+        taxTotal: sum.taxTotal + item.taxAmount,
+      }), { subtotal: 0, taxTotal: 0 });
+      const shippingAmount = Number(data.shippingAmount ?? 0);
+      if (!Number.isFinite(shippingAmount) || shippingAmount < 0) return [];
+      const total = totals.subtotal + totals.taxTotal + shippingAmount;
       if (!Number.isFinite(total)) return [];
       const inferredTermsDays = Math.max(
         0,
@@ -1028,13 +1055,13 @@ function CustomerHistoryModal({
         paymentTermsDays: typeof data.paymentTermsDays === 'number' ? data.paymentTermsDays : inferredTermsDays,
         subtotal: String(totals.subtotal),
         taxTotal: String(totals.taxTotal),
-        shippingAmount: String(data.shippingAmount ?? 0),
+        shippingAmount: String(shippingAmount),
         total: String(total),
         paidAmount: '0',
         creditedAmount: '0',
         customer,
         customerId: customer.id,
-        items: [],
+        items: validItems,
       } as Invoice];
     } catch { return []; }
   });
@@ -1278,32 +1305,34 @@ function InvoicePaper({ invoice }: { invoice: Invoice }) {
             </span>
           </div>
         </section>
-        <table>
-          <thead>
-            <tr>
-              <th>Product/service</th>
-              <th>Description</th>
-              <th>Quantity/hrs</th>
-              <th>Rate</th>
-              <th>Tax treatment</th>
-              <th>Tax amount</th>
-              <th>Line total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {invoice.items?.map((item, index) => (
-              <tr key={index}>
-                <td>{item.name}</td>
-                <td>{item.description}</td>
-                <td>{item.quantity}</td>
-                <td>{cash(String(item.unitPrice), invoice.currency)}</td>
-                <td>{item.taxName ?? (item.taxRate ? 'Tax' : 'No tax')} ({item.taxRate ?? 0}%)</td>
-                <td>{cash(String(item.taxAmount ?? Math.max(0, Number(item.lineTotal ?? 0) - Number(item.quantity) * Number(item.unitPrice))), invoice.currency)}</td>
-                <td>{cash(String(Number(item.quantity) * Number(item.unitPrice)), invoice.currency)}</td>
+        <div className="invoice-paper__table-wrap" role="region" aria-label="Invoice line items" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>
+                <th>Product/service</th>
+                <th>Description</th>
+                <th>Quantity/hrs</th>
+                <th>Rate</th>
+                <th>Tax treatment</th>
+                <th>Tax amount</th>
+                <th>Line total</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {invoice.items?.map((item, index) => (
+                <tr key={index}>
+                  <td>{item.name}</td>
+                  <td>{item.description}</td>
+                  <td>{item.quantity}</td>
+                  <td>{cash(String(item.unitPrice), invoice.currency)}</td>
+                  <td>{item.taxName ?? (item.taxRate ? 'Tax' : 'No tax')} ({item.taxRate ?? 0}%)</td>
+                  <td>{cash(String(item.taxAmount ?? Math.max(0, Number(item.lineTotal ?? 0) - Number(item.quantity) * Number(item.unitPrice))), invoice.currency)}</td>
+                  <td>{cash(String(Number(item.quantity) * Number(item.unitPrice)), invoice.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <footer className="invoice-paper__footer">
           <div className="invoice-paper__message">
             <b>Customer message</b>

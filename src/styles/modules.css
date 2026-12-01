@@ -1767,6 +1767,12 @@
   width: 100%;
   border-collapse: collapse;
 }
+.invoice-paper__table-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
 .invoice-paper th {
   padding: 9px 7px;
   border-bottom: 1px solid #272b32;
