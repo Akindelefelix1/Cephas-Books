@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Bot, Download, Plus, RefreshCw, Send, Sparkles, Trash2 } from 'lucide-react';
+import { Bot, Download, Plus, Printer, RefreshCw, Send, Sparkles, Trash2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { StatsGrid } from '@/components/ui/StatsGrid';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -10,7 +10,9 @@ import {
   insightsApi,
   type AiInsight,
   type InsightAnalytics,
+  type InsightReportData,
   type InsightReport,
+  type InsightReportType,
   type InsightsView,
   type SavedReport,
   type WorkbookConnection,
@@ -31,6 +33,65 @@ const title: Record<InsightsView, string> = {
   'ai-assistant': 'Cephas AI',
   'excel-sync': 'Excel data sync',
 };
+const reportTypes: Array<{ value: InsightReportType; label: string }> = [
+  { value: 'EXECUTIVE', label: 'Executive summary' },
+  { value: 'PROFIT_LOSS', label: 'Profit & loss' },
+  { value: 'CASH_FLOW', label: 'Bank transactions' },
+  { value: 'RECEIVABLES', label: 'Receivables & credit exposure' },
+  { value: 'PAYABLES', label: 'Payables' },
+  { value: 'INVENTORY', label: 'Inventory valuation' },
+  { value: 'PROJECTS', label: 'Project performance' },
+];
+
+const csvCell = (value: string | number | null) => {
+  const raw = String(value ?? '');
+  const safe = typeof value === 'string' &&
+    /^[\s]*[=+\-@]/.test(raw) &&
+    !Number.isFinite(Number(raw.trim()))
+    ? `'${raw}`
+    : raw;
+  return `"${safe.replaceAll('"', '""')}"`;
+};
+const escapeHtml = (value: string | number | null) =>
+  String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character] ?? character);
+
+function exportReport(
+  filename: string,
+  columns: string[],
+  rows: Array<Array<string | number | null>>,
+) {
+  const csv = [columns, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+  downloadText(filename, `\uFEFF${csv}`);
+}
+
+function printReport(
+  heading: string,
+  subtitle: string,
+  columns: string[],
+  rows: Array<Array<string | number | null>>,
+) {
+  const popup = window.open('', '_blank');
+  if (!popup) {
+    void appDialog('Print window blocked', 'Allow pop-ups for this site, then try printing again.');
+    return;
+  }
+  popup.opener = null;
+  const table = `<table><thead><tr>${columns.map((column) => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  popup.document.write(
+    `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(heading)}</title><style>@page{margin:16mm}body{font:14px Arial,sans-serif;color:#172033}h1{font-size:22px;margin:0 0 6px}p{color:#536174;margin:0 0 20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d5dbe5;padding:8px;text-align:left;vertical-align:top}th{background:#f1f4f8}tr{break-inside:avoid}thead{display:table-header-group}</style></head><body><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(subtitle)}</p>${table}</body></html>`,
+  );
+  popup.onload = () => {
+    popup.focus();
+    popup.print();
+  };
+  popup.document.close();
+}
 
 export function InsightsAutomationPage({ view, role }: { view: InsightsView; role: string }) {
   const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'FINANCE_MANAGER'].includes(role);
@@ -44,8 +105,12 @@ export function InsightsAutomationPage({ view, role }: { view: InsightsView; rol
 
 function ReportingPage({ analytics }: { analytics: boolean }) {
   const [data, setData] = useState<InsightReport | InsightAnalytics | null>(null),
+    [details, setDetails] = useState<InsightReportData | null>(null),
     [loading, setLoading] = useState(true),
-    [error, setError] = useState('');
+    [error, setError] = useState(''),
+    [reportType, setReportType] = useState<InsightReportType>('EXECUTIVE'),
+    [search, setSearch] = useState(''),
+    [status, setStatus] = useState('');
   const [from, setFrom] = useState(''),
     [to, setTo] = useState('');
   const fiscalYear = getFiscalYearRange();
@@ -68,25 +133,74 @@ function ReportingPage({ analytics }: { analytics: boolean }) {
     setLoading(true);
     setError('');
     try {
-      setData(
-        await (analytics ? insightsApi.analytics({ from, to }) : insightsApi.reports({ from, to })),
-      );
+      const reportRequest = analytics
+        ? insightsApi.analytics({ from, to })
+        : insightsApi.reports({ from, to });
+      const detailRequest = analytics
+        ? Promise.resolve(null)
+        : insightsApi.reportData({ type: reportType, from, to });
+      const [report, reportDetails] = await Promise.all([reportRequest, detailRequest]);
+      setData(report);
+      setDetails(reportDetails);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load insights');
     } finally {
       setLoading(false);
     }
-  }, [analytics, from, to]);
+  }, [analytics, from, to, reportType]);
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 150);
     return () => clearTimeout(timer);
   }, [load]);
-  const exportCsv = () =>
-    data &&
-    downloadText(
-      `${analytics ? 'analytics' : 'reports'}.csv`,
-      ['Metric,Value', ...Object.entries(data.metrics).map(([k, v]) => `"${k}","${v}"`)].join('\n'),
-    );
+  const visibleRows = (details?.rows ?? []).filter((row) => {
+    const matchesSearch = !search ||
+      Object.values(row).some((value) => String(value ?? '').toLowerCase().includes(search.toLowerCase()));
+    return matchesSearch && (!status || row.status === status);
+  });
+  const detailColumns = details?.columns ?? [];
+  const detailRows = visibleRows.map((row) => Object.values(row));
+  const statusOptions = [...new Set((details?.rows ?? [])
+    .map((row) => String(row.status ?? ''))
+    .filter(Boolean))].sort();
+  const analyticsRows = data
+    ? [
+        ...Object.entries(data.metrics).map(([key, value]) => ['Financial summary', key, String(value), '']),
+        ...((data as InsightAnalytics).trend ?? []).map((item) => [
+          'Monthly trend',
+          item.month,
+          item.revenue,
+          item.expenses,
+        ]),
+      ]
+    : [];
+  const exportCurrent = () => {
+    if (analytics && data) {
+      exportReport(
+        'analytics.csv',
+        ['Section', 'Metric or month', 'Value or revenue', 'Expenses'],
+        analyticsRows,
+      );
+    } else if (details) {
+      exportReport(`${reportType.toLowerCase().replaceAll('_', '-')}.csv`, detailColumns, detailRows);
+    }
+  };
+  const printCurrent = () => {
+    if (analytics && data) {
+      printReport(
+        'Analytics',
+        `Reporting period: ${from || 'All dates'} to ${to || 'Present'}`,
+        ['Section', 'Metric or month', 'Value or revenue', 'Expenses'],
+        analyticsRows,
+      );
+    } else if (details) {
+      printReport(
+        reportTypes.find((item) => item.value === reportType)?.label ?? 'Report',
+        `Reporting period: ${from || 'All dates'} to ${to || 'Present'}${reportType === 'INVENTORY' ? ' · Stock snapshot as of the selected end date' : ''}`,
+        detailColumns,
+        detailRows,
+      );
+    }
+  };
   return (
     <>
       <div className="page-header">
@@ -98,12 +212,30 @@ function ReportingPage({ analytics }: { analytics: boolean }) {
               : 'Review current financial reports from connected business records.'}
           </p>
         </div>
-        <button className="button button--secondary" disabled={!data} onClick={exportCsv}>
-          <Download size={17} /> Export CSV
-        </button>
+        <div className="page-header__actions">
+          <button className="button button--secondary" disabled={!data} onClick={printCurrent}>
+            <Printer size={17} /> Print
+          </button>
+          <button className="button button--secondary" disabled={!data} onClick={exportCurrent}>
+            <Download size={17} /> Download CSV
+          </button>
+        </div>
       </div>
       <section className="panel">
         <div className="banking-filters financial-period-filters">
+          {!analytics && (
+            <label>
+              Report
+              <select aria-label="Report type" value={reportType} onChange={(event) => {
+                setReportType(event.target.value as InsightReportType);
+                setStatus('');
+              }}>
+                {reportTypes.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             Accounting period
             <select aria-label="Select accounting period" value={periodValue} onChange={(event) => applyPeriod(event.target.value)}>
@@ -130,7 +262,29 @@ function ReportingPage({ analytics }: { analytics: boolean }) {
           >
             Clear dates
           </button>
+          {!analytics && (
+            <>
+              {statusOptions.length > 0 && (
+                <label>
+                  Status
+                  <select aria-label="Filter report by status" value={status} onChange={(event) => setStatus(event.target.value)}>
+                    <option value="">All statuses</option>
+                    {statusOptions.map((option) => <option key={option} value={option}>{option.replaceAll('_', ' ')}</option>)}
+                  </select>
+                </label>
+              )}
+              <input
+                type="search"
+                aria-label="Search report rows"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search report"
+              />
+            </>
+          )}
           <small className="financial-period-note">The financial year runs {fiscalYear.start} to {fiscalYear.end}; reporting periods use {getReportingTimeZone()}.</small>
+          {!analytics && reportType === 'INVENTORY' && <small className="financial-period-note">Inventory is a stock snapshot; the end date sets the “as of” date.</small>}
+          {!analytics && reportType === 'PROJECTS' && <small className="financial-period-note">Project dates filter by start date; actual costs and revenue are cumulative.</small>}
         </div>
         {error && (
           <div className="banking-alert">
@@ -190,6 +344,33 @@ function ReportingPage({ analytics }: { analytics: boolean }) {
                 </table>
               </div>
             </section>
+            {!analytics && details && (
+              <section className="panel register-panel">
+                <header className="panel-header">
+                  <div>
+                    <h2>{reportTypes.find((item) => item.value === reportType)?.label}</h2>
+                    <p>{visibleRows.length} matching records{details.rows.length !== visibleRows.length ? ` of ${details.rows.length}` : ''} · {from || 'All dates'} to {to || 'Present'}</p>
+                  </div>
+                </header>
+                <div className="data-table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>{detailColumns.map((column) => <th key={column}>{column}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {detailRows.map((row, index) => (
+                        <tr key={`${reportType}-${index}`}>
+                          {row.map((value, cellIndex) => <td key={`${cellIndex}-${String(value)}`}>{value ?? '—'}</td>)}
+                        </tr>
+                      ))}
+                      {!detailRows.length && (
+                        <tr><td colSpan={detailColumns.length} className="table-empty">No records match the selected filters.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
             {analytics && (
               <section className="panel register-panel">
                 <header className="panel-header">
@@ -241,7 +422,7 @@ function SavedReportsPage({ canEdit, canDelete }: { canEdit: boolean; canDelete:
     [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [archived, setArchived] = useState(''),
-    [preview, setPreview] = useState<{ report: SavedReport; data: InsightReport } | null>(null);
+    [preview, setPreview] = useState<{ report: SavedReport; data: InsightReportData } | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -275,7 +456,8 @@ function SavedReportsPage({ canEdit, canDelete }: { canEdit: boolean; canDelete:
     setBusy(true);
     setError('');
     try {
-      const data = await insightsApi.reports({
+      const data = await insightsApi.reportData({
+        type: report.type,
         from: report.dateFrom?.slice(0, 10) ?? '',
         to: report.dateTo?.slice(0, 10) ?? '',
       });
@@ -406,38 +588,52 @@ function ReportPreview({
   value,
   onClose,
 }: {
-  value: { report: SavedReport; data: InsightReport } | null;
+  value: { report: SavedReport; data: InsightReportData } | null;
   onClose: () => void;
 }) {
   if (!value) return null;
   const { report, data } = value;
+  const rows = data.rows.map((row) => Object.values(row));
+  const label = reportTypes.find((item) => item.value === report.type)?.label ?? report.type;
   return (
     <Modal
       open
       title={report.name}
-      subtitle={`${report.type.replaceAll('_', ' ')} · ${report.dateFrom ? `${date(report.dateFrom)} to ${report.dateTo ? date(report.dateTo) : 'present'}` : 'All time'}`}
+      subtitle={`${label} · ${report.dateFrom ? `${date(report.dateFrom)} to ${report.dateTo ? date(report.dateTo) : 'present'}` : 'All time'}`}
       onClose={onClose}
       footer={
-        <button className="button" onClick={onClose}>
-          Done
-        </button>
+        <>
+          <button className="button button--secondary" onClick={() => printReport(
+            report.name,
+            `${label} · ${report.dateFrom ? `${date(report.dateFrom)} to ${report.dateTo ? date(report.dateTo) : 'present'}` : 'All time'}`,
+            data.columns,
+            rows,
+          )}>
+            <Printer size={16} /> Print
+          </button>
+          <button className="button button--secondary" onClick={() => exportReport(
+            `${report.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`,
+            data.columns,
+            rows,
+          )}>
+            <Download size={16} /> Download CSV
+          </button>
+          <button className="button" onClick={onClose}>Done</button>
+        </>
       }
     >
       <div className="data-table-wrap">
         <table className="data-table">
           <thead>
-            <tr>
-              <th>Measure</th>
-              <th>Value</th>
-            </tr>
+            <tr>{data.columns.map((column) => <th key={column}>{column}</th>)}</tr>
           </thead>
           <tbody>
-            {Object.entries(data.metrics).map(([key, metric]) => (
-              <tr key={key}>
-                <td>{key.replace(/([A-Z])/g, ' $1')}</td>
-                <td>{key === 'activeProjects' ? metric : money(metric, data.currency)}</td>
+            {rows.map((row, rowIndex) => (
+              <tr key={`${report.id}-${rowIndex}`}>
+                {row.map((cell, cellIndex) => <td key={`${cellIndex}-${String(cell)}`}>{cell ?? '—'}</td>)}
               </tr>
             ))}
+            {!rows.length && <tr><td className="table-empty" colSpan={data.columns.length}>No records in this report period.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -479,16 +675,8 @@ function ReportModal({
           <label>
             Report type
             <select name="type" defaultValue="EXECUTIVE">
-              {[
-                'EXECUTIVE',
-                'PROFIT_LOSS',
-                'CASH_FLOW',
-                'RECEIVABLES',
-                'PAYABLES',
-                'INVENTORY',
-                'PROJECTS',
-              ].map((x) => (
-                <option key={x}>{x.replaceAll('_', ' ')}</option>
+              {reportTypes.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
           </label>

@@ -2,6 +2,21 @@ import { authorizedRequest } from './auth';
 
 export type InsightsView =
   'reports' | 'custom-reports' | 'analytics' | 'ai-assistant' | 'excel-sync';
+export type InsightReportType =
+  | 'EXECUTIVE'
+  | 'PROFIT_LOSS'
+  | 'CASH_FLOW'
+  | 'RECEIVABLES'
+  | 'PAYABLES'
+  | 'INVENTORY'
+  | 'PROJECTS';
+export interface InsightReportData {
+  type: InsightReportType;
+  currency: string;
+  range: { from: string | null; to: string | null };
+  columns: string[];
+  rows: Array<Record<string, string | number | null>>;
+}
 export interface InsightMetrics {
   revenue: string;
   expenses: string;
@@ -28,7 +43,7 @@ export interface SavedReport {
   id: string;
   name: string;
   description?: string;
-  type: string;
+  type: InsightReportType;
   dateFrom?: string;
   dateTo?: string;
   isArchived: boolean;
@@ -58,6 +73,8 @@ const req = <T>(path: string, method = 'GET', body?: object) =>
 export const insightsApi = {
   reports: (filters = {}) => req<InsightReport>(`/insights/reports?${query(filters)}`),
   analytics: (filters = {}) => req<InsightAnalytics>(`/insights/analytics?${query(filters)}`),
+  reportData: (filters: Record<string, string>) =>
+    req<InsightReportData>(`/insights/report-data?${query(filters)}`),
   savedReports: (archived = '') =>
     req<SavedReport[]>(`/insights/saved-reports?${query({ archived })}`),
   createReport: (data: object) => req<SavedReport>('/insights/saved-reports', 'POST', data),

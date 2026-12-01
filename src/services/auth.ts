@@ -526,15 +526,25 @@ async function resolveOfflineRead<T>(
     query.has('asOf')
   ) return { found: false };
 
-  const compatiblePath = Object.keys(bulk.resources).find((resourcePath) =>
-    resourcePath === basePath || resourcePath.startsWith(`${basePath}?`),
-  );
+  const compatiblePath = Object.keys(bulk.resources).find((resourcePath) => {
+    if (resourcePath !== basePath && !resourcePath.startsWith(`${basePath}?`)) return false;
+    if (basePath !== '/insights/report-data') return true;
+    const cachedQuery = new URLSearchParams(resourcePath.split('?')[1] ?? '');
+    return cachedQuery.get('type') === query.get('type');
+  });
   if (compatiblePath) {
     const resource = bulk.resources[compatiblePath];
     if (basePath === '/insights/reports' || basePath === '/insights/analytics') {
       const range = (resource as { range?: { from?: string | null; to?: string | null } } | null)?.range;
       if ((query.has('from') || query.has('to')) &&
         (!range || (query.get('from') || null) !== (range.from || null) || (query.get('to') || null) !== (range.to || null)))
+        return { found: false };
+    }
+    if (basePath === '/insights/report-data') {
+      const report = resource as { type?: string; range?: { from?: string | null; to?: string | null } } | null;
+      if (report?.type !== query.get('type') ||
+        (query.get('from') || null) !== (report.range?.from || null) ||
+        (query.get('to') || null) !== (report.range?.to || null))
         return { found: false };
     }
     if (Array.isArray(resource)) {
@@ -755,9 +765,12 @@ export async function authorizedRequest<T>(path: string, init: RequestInit = {})
         if (saved !== null) return saved;
         throw new ApiError("Tax rates for this invoice date are not saved offline. Reconnect or use the company's current tax date.", 0);
       }
-      const compatiblePath = Object.keys(bulk.resources).find((resourcePath) =>
-        resourcePath === basePath || resourcePath.startsWith(`${basePath}?`),
-      );
+      const compatiblePath = Object.keys(bulk.resources).find((resourcePath) => {
+        if (resourcePath !== basePath && !resourcePath.startsWith(`${basePath}?`)) return false;
+        if (basePath !== '/insights/report-data') return true;
+        const cachedQuery = new URLSearchParams(resourcePath.split('?')[1] ?? '');
+        return cachedQuery.get('type') === query.get('type');
+      });
       if (compatiblePath) {
         const resource = bulk.resources[compatiblePath];
         if (basePath === '/insights/reports' || basePath === '/insights/analytics') {
@@ -765,6 +778,13 @@ export async function authorizedRequest<T>(path: string, init: RequestInit = {})
           if ((query.has('from') || query.has('to')) &&
             (!range || (query.get('from') || null) !== (range.from || null) || (query.get('to') || null) !== (range.to || null)))
             throw new ApiError('This reporting period is not available in the offline snapshot. Reconnect to load this date range.', 0);
+        }
+        if (basePath === '/insights/report-data') {
+          const report = resource as { type?: string; range?: { from?: string | null; to?: string | null } } | null;
+          if (report?.type !== query.get('type') ||
+            (query.get('from') || null) !== (report.range?.from || null) ||
+            (query.get('to') || null) !== (report.range?.to || null))
+            throw new ApiError('This report period is not available in the offline snapshot. Reconnect to load this report.', 0);
         }
         if (Array.isArray(resource)) {
           const search = query.get('search')?.toLowerCase() ?? '';
