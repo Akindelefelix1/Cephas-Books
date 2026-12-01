@@ -29,7 +29,7 @@ Compose builds the backend from `../CephasBooks-BE`, runs its Prisma migrations,
 
 The default database password and JWT secrets are for local development only. You can override them in a root `.env` file using `POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. To use the deployed backend instead, set `VITE_API_BASE_URL` in a frontend `.env` file and run the Vite commands below.
 
-New accounts need email verification. For local registration, add `ZOHO_MAIL_API_URL`, `ZOHO_MAIL_API_TOKEN`, and `EMAIL_FROM` to the root `.env`; otherwise use an account already registered in the local database.
+New accounts need email verification, and registration rejects known disposable email domains; use a permanent email address. For local registration, add `ZOHO_MAIL_API_URL`, `ZOHO_MAIL_API_TOKEN`, and `EMAIL_FROM` to the root `.env`; otherwise use an account already registered in the local database.
 
 ## Offline access and sync
 

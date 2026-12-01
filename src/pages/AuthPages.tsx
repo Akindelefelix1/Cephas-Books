@@ -393,6 +393,11 @@ export function AuthPage({
                     />
                   </div>
                 </label>
+                {mode === 'register' && (
+                  <small className="auth-help">
+                    Use a permanent email address; disposable domains are blocked.
+                  </small>
+                )}
                 {mode !== 'forgot' && (
                   <label>
                     Password

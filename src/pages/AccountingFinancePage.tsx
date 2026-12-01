@@ -18,7 +18,7 @@ import {
 import { confirmAction } from '@/utils/actions';
 import { getDefaultCurrency } from '@/utils/currency';
 import { formatBusinessDate, getBusinessToday } from '@/utils/financial-configuration';
-import { isWorkingOffline } from '@/services/offline';
+import { getOfflineQueue, isWorkingOffline } from '@/services/offline';
 const titles: Record<AccountingView, string> = {
   'chart-of-accounts': 'Chart of accounts',
   journals: 'Journal entries',
@@ -76,7 +76,11 @@ export function AccountingFinancePage({ view, role }: { view: AccountingView; ro
     return () => clearTimeout(t);
   }, [load]);
   useEffect(() => {
-    const syncOfflineState = () => setOffline(isWorkingOffline());
+    const syncOfflineState = () => {
+      const workingOffline = isWorkingOffline();
+      setOffline(workingOffline);
+      if (!workingOffline && getOfflineQueue().length === 0) void load();
+    };
     window.addEventListener('online', syncOfflineState);
     window.addEventListener('offline', syncOfflineState);
     window.addEventListener('cephas:sync-state', syncOfflineState);
@@ -85,7 +89,7 @@ export function AccountingFinancePage({ view, role }: { view: AccountingView; ro
       window.removeEventListener('offline', syncOfflineState);
       window.removeEventListener('cephas:sync-state', syncOfflineState);
     };
-  }, []);
+  }, [load]);
   const run = async (f: () => Promise<unknown>, msg: string) => {
     setBusy(true);
     setError('');

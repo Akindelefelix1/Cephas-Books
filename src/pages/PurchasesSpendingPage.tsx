@@ -162,7 +162,11 @@ export function PurchasesSpendingPage({ view, role }: { view: PurchaseView; role
     }
   }, [view, search, status, canEdit]);
   useEffect(() => {
-    const refresh = () => setOfflineMode(isWorkingOffline());
+    const refresh = () => {
+      const workingOffline = isWorkingOffline();
+      setOfflineMode(workingOffline);
+      if (!workingOffline && getOfflineQueue().length === 0) void load();
+    };
     window.addEventListener('online', refresh);
     window.addEventListener('offline', refresh);
     window.addEventListener('cephas:sync-state', refresh);
@@ -171,7 +175,7 @@ export function PurchasesSpendingPage({ view, role }: { view: PurchaseView; role
       window.removeEventListener('offline', refresh);
       window.removeEventListener('cephas:sync-state', refresh);
     };
-  }, []);
+  }, [load]);
   useEffect(() => {
     const t = setTimeout(() => void load(), 250);
     return () => clearTimeout(t);

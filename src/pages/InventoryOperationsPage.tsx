@@ -78,7 +78,7 @@ export function InventoryOperationsPage({
   onNavigate: (id: string) => void;
 }) {
   const canEdit = ['OWNER', 'ADMIN', 'ACCOUNTANT', 'INVENTORY_MANAGER'].includes(role);
-  const offlineMode = isWorkingOffline();
+  const [offlineMode, setOfflineMode] = useState(() => isWorkingOffline());
   const canApprove = canEdit || role === 'APPROVER';
   const [summary, setSummary] = useState<OperationsSummary | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -222,17 +222,24 @@ export function InventoryOperationsPage({
     return () => window.clearTimeout(timer);
   }, [load]);
   useEffect(() => {
-    const refresh = () => void load();
+    const refresh = () => {
+      setOfflineMode(isWorkingOffline());
+      void load();
+    };
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') refresh();
     };
     window.addEventListener(INVENTORY_CHANGED_EVENT, refresh);
     window.addEventListener('cephas:sync-state', refresh);
+    window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
       window.removeEventListener(INVENTORY_CHANGED_EVENT, refresh);
       window.removeEventListener('cephas:sync-state', refresh);
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', refresh);
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
