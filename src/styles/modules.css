@@ -426,6 +426,9 @@
   align-items: end;
   margin-top: 9px;
 }
+.invoice-line-editor__row.purchase-line-editor__row {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+}
 .invoice-line-editor__row label {
   display: grid;
   gap: 5px;
@@ -2205,6 +2208,9 @@
   .invoice-line-editor__row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .invoice-line-editor__row.purchase-line-editor__row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .quotation-item-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -2307,6 +2313,9 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 9px;
   }
+  .invoice-line-editor__row.purchase-line-editor__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .invoice-line-editor__row:not(.quotation-item-row) > label:nth-child(-n + 3) {
     grid-column: 1 / -1;
   }
@@ -2347,6 +2356,9 @@
   .invoice-line-editor__row,
   .invoice-line-editor__row:not(.quotation-item-row),
   .quotation-item-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .invoice-line-editor__row.purchase-line-editor__row {
     grid-template-columns: minmax(0, 1fr);
   }
   .invoice-line-editor__row > label {

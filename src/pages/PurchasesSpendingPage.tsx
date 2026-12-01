@@ -15,16 +15,46 @@ import {
   type GoodsReceivedOptions,
   type PurchaseProjectOption,
 } from '@/services/purchases';
-import { getOfflineQueue, isOfflineEnabledForCurrentAccount, isWorkingOffline } from '@/services/offline';
-import { operationsApi } from '@/services/operations';
+import {
+  getOfflineQueue,
+  isOfflineEnabledForCurrentAccount,
+  isWorkingOffline,
+} from '@/services/offline';
+import { operationsApi, type TaxRate } from '@/services/operations';
 import { confirmAction, downloadText } from '@/utils/actions';
 import { getDefaultCurrency } from '@/utils/currency';
 import { PaymentTermsField } from '@/components/ui/PaymentTermsField';
 import { formatBusinessDate } from '@/utils/financial-configuration';
-import { addDaysToDateInput, duePeriodForDate, dueTimingLabel, parsePaymentTermDays, todayDateInput } from '@/utils/payment-terms';
+import {
+  addDaysToDateInput,
+  duePeriodForDate,
+  dueTimingLabel,
+  parsePaymentTermDays,
+  todayDateInput,
+} from '@/utils/payment-terms';
 const money = (v?: string, c = getDefaultCurrency()) =>
   new Intl.NumberFormat('en-NG', { style: 'currency', currency: c }).format(Number(v ?? 0));
 const date = (v?: string) => (v ? formatBusinessDate(v) : '—');
+type PurchaseLineInput = {
+  name: string;
+  description: string;
+  quantity: string;
+  unitPrice: string;
+  taxRateId: string;
+  taxRateVersion: string;
+  taxRate: string;
+  taxName: string;
+};
+const emptyPurchaseLine = (): PurchaseLineInput => ({
+  name: '',
+  description: '',
+  quantity: '',
+  unitPrice: '',
+  taxRateId: '',
+  taxRateVersion: '',
+  taxRate: '0',
+  taxName: 'No tax',
+});
 function applyQueuedSupplierTerms(suppliers: Supplier[]): Supplier[] {
   const queuedTerms = new Map<string, number>();
   for (const entry of getOfflineQueue()) {
@@ -34,15 +64,19 @@ function applyQueuedSupplierTerms(suppliers: Supplier[]): Supplier[] {
       const body = JSON.parse(entry.body) as Record<string, unknown>;
       const days = Number(body.paymentTermsDays);
       if (Number.isInteger(days) && days >= 0 && days <= 3650) queuedTerms.set(id, days);
-    } catch { /* keep the cached supplier values if a queue entry is malformed */ }
+    } catch {
+      /* keep the cached supplier values if a queue entry is malformed */
+    }
   }
   return suppliers.map((supplier) => {
     const days = queuedTerms.get(supplier.id);
-    return days === undefined ? supplier : {
-      ...supplier,
-      paymentTermsDays: days,
-      paymentTerms: days === 0 ? 'Due on receipt' : `Net ${days}`,
-    };
+    return days === undefined
+      ? supplier
+      : {
+          ...supplier,
+          paymentTermsDays: days,
+          paymentTerms: days === 0 ? 'Due on receipt' : `Net ${days}`,
+        };
   });
 }
 const titles: Record<PurchaseView, string> = {
@@ -103,9 +137,10 @@ export function PurchasesSpendingPage({ view, role }: { view: PurchaseView; role
           : Promise.resolve([]),
       ]);
       const suppliersWithQueuedTerms = applyQueuedSupplierTerms(sup);
-      const visibleSupplierRows = view === 'suppliers'
-        ? applyQueuedSupplierTerms(data as Supplier[])
-        : data as (PurchaseRow | Supplier)[];
+      const visibleSupplierRows =
+        view === 'suppliers'
+          ? applyQueuedSupplierTerms(data as Supplier[])
+          : (data as (PurchaseRow | Supplier)[]);
       setSummary(sum);
       setSuppliers(suppliersWithQueuedTerms.filter((x) => x.isActive));
       setBills(
@@ -165,7 +200,10 @@ export function PurchasesSpendingPage({ view, role }: { view: PurchaseView; role
       setGrnOpen(false);
       setActiveOrder(null);
       const queuedOffline = Boolean(
-        result && typeof result === 'object' && 'queuedOffline' in result && result.queuedOffline === true,
+        result &&
+        typeof result === 'object' &&
+        'queuedOffline' in result &&
+        result.queuedOffline === true,
       );
       confirmAction(queuedOffline ? `${msg} and queued for sync` : msg);
       await load();
@@ -206,14 +244,19 @@ export function PurchasesSpendingPage({ view, role }: { view: PurchaseView; role
     return saved;
   };
   const cols = columns(view);
-  const payableRows = view === 'payables' ? rows as PurchaseRow[] : [];
+  const payableRows = view === 'payables' ? (rows as PurchaseRow[]) : [];
   const duePeriodCounts = ['OVERDUE', 'DUE_7', 'DUE_8_30', 'DUE_30_PLUS'].map((period) => ({
     period,
-    count: payableRows.filter((bill) => duePeriodForDate(bill.dueDate ?? '') === period && Number(bill.total ?? 0) - Number(bill.paidAmount ?? 0) > 0).length,
+    count: payableRows.filter(
+      (bill) =>
+        duePeriodForDate(bill.dueDate ?? '') === period &&
+        Number(bill.total ?? 0) - Number(bill.paidAmount ?? 0) > 0,
+    ).length,
   }));
-  const visibleRows = view === 'payables' && duePeriod
-    ? rows.filter((row) => duePeriodForDate((row as PurchaseRow).dueDate ?? '') === duePeriod)
-    : rows;
+  const visibleRows =
+    view === 'payables' && duePeriod
+      ? rows.filter((row) => duePeriodForDate((row as PurchaseRow).dueDate ?? '') === duePeriod)
+      : rows;
   const showActions = canEdit || canApprove || view === 'goods-received-notes';
   const exportCsv = () =>
     downloadText(
@@ -264,12 +307,16 @@ export function PurchasesSpendingPage({ view, role }: { view: PurchaseView; role
           ]}
         />
       )}
-      {view === 'payables' && <StatsGrid stats={[
-        { label: 'Overdue bills', value: String(duePeriodCounts[0].count), tone: 'warning' },
-        { label: 'Due within 7 days', value: String(duePeriodCounts[1].count) },
-        { label: 'Due in 8–30 days', value: String(duePeriodCounts[2].count) },
-        { label: 'Due after 30 days', value: String(duePeriodCounts[3].count) },
-      ]} />}
+      {view === 'payables' && (
+        <StatsGrid
+          stats={[
+            { label: 'Overdue bills', value: String(duePeriodCounts[0].count), tone: 'warning' },
+            { label: 'Due within 7 days', value: String(duePeriodCounts[1].count) },
+            { label: 'Due in 8–30 days', value: String(duePeriodCounts[2].count) },
+            { label: 'Due after 30 days', value: String(duePeriodCounts[3].count) },
+          ]}
+        />
+      )}
       <section className="panel register-panel">
         {view === 'goods-received-notes' && offlineMode && (
           <p className="banking-alert" role="status">
@@ -295,7 +342,11 @@ export function PurchasesSpendingPage({ view, role }: { view: PurchaseView; role
             </select>
           )}
           {view === 'payables' && (
-            <select aria-label="Filter payables by due period" value={duePeriod} onChange={(event) => setDuePeriod(event.target.value)}>
+            <select
+              aria-label="Filter payables by due period"
+              value={duePeriod}
+              onChange={(event) => setDuePeriod(event.target.value)}
+            >
               <option value="">All due periods</option>
               <option value="OVERDUE">Overdue</option>
               <option value="DUE_7">Due within 7 days</option>
@@ -473,7 +524,16 @@ function columns(v: PurchaseView) {
     return ['Bill', 'Supplier', 'Due', 'Payment timing', 'Total', 'Outstanding', 'Status'];
   if (v === 'supplier-payments')
     return ['Reference', 'Supplier', 'Bill', 'Date', 'Amount', 'Method'];
-  return ['Reference', 'Merchant', 'Category', 'Project / receipt type', 'Date', 'Amount', 'Status'];
+  return [
+    'Reference',
+    'Merchant',
+    'Category',
+    'Project / receipt type',
+    'Tax rate',
+    'Date',
+    'Amount',
+    'Status',
+  ];
 }
 function values(v: PurchaseView, r: PurchaseRow | Supplier) {
   if (v === 'suppliers') {
@@ -482,7 +542,9 @@ function values(v: PurchaseView, r: PurchaseRow | Supplier) {
       x.displayName,
       x.email || '—',
       x.phone || '—',
-      x.paymentTermsDays === 0 ? 'Due on receipt' : x.paymentTerms || `Net ${x.paymentTermsDays ?? 30}`,
+      x.paymentTermsDays === 0
+        ? 'Due on receipt'
+        : x.paymentTerms || `Net ${x.paymentTermsDays ?? 30}`,
       x.isActive ? 'Active' : 'Archived',
     ];
   }
@@ -547,6 +609,7 @@ function values(v: PurchaseView, r: PurchaseRow | Supplier) {
     x.merchant ?? '',
     x.category ?? '',
     x.project ? `${x.project.code} · ${x.project.name}` : 'General business',
+    x.taxRateSetting?.name ?? x.taxName ?? 'No tax',
     date(x.expenseDate),
     money(x.amount, x.currency),
     x.status ?? '',
@@ -1257,24 +1320,94 @@ function PurchaseModal({
   const bank = supplierBankDetails(selected?.bankDetails);
   const [billSupplierId, setBillSupplierId] = useState('');
   const [billIssueDate, setBillIssueDate] = useState(today);
-  const [lineItems, setLineItems] = useState([
-    { name: '', description: '', quantity: '', unitPrice: '' },
-  ]);
-  const updateLine = (
-    index: number,
-    field: 'name' | 'description' | 'quantity' | 'unitPrice',
-    value: string,
-  ) =>
+  const [taxDate, setTaxDate] = useState(today);
+  const [taxRateResult, setTaxRateResult] = useState<{
+    asOf: string;
+    rates: TaxRate[];
+    error?: string;
+  } | null>(null);
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseTaxRateId, setExpenseTaxRateId] = useState('');
+  const [lineItems, setLineItems] = useState<PurchaseLineInput[]>([emptyPurchaseLine()]);
+  const effectiveTaxDate = view === 'bills' ? billIssueDate : taxDate;
+  const hasTaxOptions = ['purchase-requests', 'purchase-orders', 'bills', 'expenses'].includes(
+    view,
+  );
+  const taxRatesLoading = hasTaxOptions && taxRateResult?.asOf !== effectiveTaxDate;
+  const taxRates = taxRatesLoading ? [] : (taxRateResult?.rates ?? []);
+  const taxRateError = taxRatesLoading ? '' : (taxRateResult?.error ?? '');
+  const selectedExpenseTaxRate = taxRates.find((rate) => rate.id === expenseTaxRateId);
+  const expenseTaxPreview = selectedExpenseTaxRate
+    ? (Number(expenseAmount || 0) * Number(selectedExpenseTaxRate.rate)) /
+      (100 + Number(selectedExpenseTaxRate.rate))
+    : 0;
+  const updateLine = (index: number, field: keyof PurchaseLineInput, value: string) =>
     setLineItems((items) =>
       items.map((item, itemIndex) => (itemIndex === index ? { ...item, [field]: value } : item)),
     );
+  const updateLineTaxRate = (index: number, taxRateId: string) => {
+    const rate = taxRates.find((candidate) => candidate.id === taxRateId);
+    setLineItems((items) =>
+      items.map((item, itemIndex) =>
+        itemIndex === index
+          ? {
+              ...item,
+              taxRateId: rate?.id ?? '',
+              taxRateVersion: rate ? String(rate.version) : '',
+              taxRate: rate?.rate ?? '0',
+              taxName: rate?.name ?? 'No tax',
+            }
+          : item,
+      ),
+    );
+  };
   useEffect(() => {
-    if (!open) return;
-    setBillSupplierId('');
-    setBillIssueDate(todayDateInput());
-  }, [open, view, selected?.id]);
+    if (!open || !hasTaxOptions) return;
+    let active = true;
+    void operationsApi
+      .taxRates(false, effectiveTaxDate)
+      .then((rates) => {
+        if (!active) return;
+        const ratesById = new Map(rates.map((rate) => [rate.id, rate]));
+        setTaxRateResult({ asOf: effectiveTaxDate, rates });
+        setLineItems((items) =>
+          items.map((item) => {
+            if (!item.taxRateId) return item;
+            const rate = ratesById.get(item.taxRateId);
+            return rate
+              ? {
+                  ...item,
+                  taxRateVersion: String(rate.version),
+                  taxRate: rate.rate,
+                  taxName: rate.name,
+                }
+              : {
+                  ...item,
+                  taxRateId: '',
+                  taxRateVersion: '',
+                  taxRate: '0',
+                  taxName: 'No tax',
+                };
+          }),
+        );
+        setExpenseTaxRateId((id) => (id && !ratesById.has(id) ? '' : id));
+      })
+      .catch((caught: unknown) => {
+        if (!active) return;
+        setTaxRateResult({
+          asOf: effectiveTaxDate,
+          rates: [],
+          error: caught instanceof Error ? caught.message : 'Unable to load tax rates',
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, hasTaxOptions, effectiveTaxDate]);
   const selectedBillSupplier = suppliers.find((supplier) => supplier.id === billSupplierId);
-  const billTermsDays = selectedBillSupplier?.paymentTermsDays ?? parsePaymentTermDays(selectedBillSupplier?.paymentTerms);
+  const billTermsDays =
+    selectedBillSupplier?.paymentTermsDays ??
+    parsePaymentTermDays(selectedBillSupplier?.paymentTerms);
   const billDuePreview = addDaysToDateInput(billIssueDate, billTermsDays);
   return (
     <Modal
@@ -1286,7 +1419,12 @@ function PurchaseModal({
           <button className="button button--secondary" onClick={close}>
             Cancel
           </button>
-          <button className="button" disabled={busy} form="purchase-form" type="submit">
+          <button
+            className="button"
+            disabled={busy || (hasTaxOptions && (taxRatesLoading || Boolean(taxRateError)))}
+            form="purchase-form"
+            type="submit"
+          >
             {busy ? 'Saving…' : 'Save'}
           </button>
         </>
@@ -1300,6 +1438,20 @@ function PurchaseModal({
           const f = new FormData(e.currentTarget),
             g = (n: string) => String(f.get(n) || ''),
             optional = (n: string) => g(n) || undefined;
+          const purchaseItems = lineItems.map((item) => ({
+            name: item.name,
+            description: item.description,
+            quantity: Number(item.quantity),
+            unitPrice: Number(item.unitPrice),
+            taxRate: Number(item.taxRate || 0),
+            ...(item.taxRateId
+              ? {
+                  taxRateId: item.taxRateId,
+                  taxRateVersion: Number(item.taxRateVersion),
+                  taxName: item.taxName,
+                }
+              : {}),
+          }));
           if (view === 'suppliers')
             submit({
               displayName: g('displayName'),
@@ -1321,12 +1473,7 @@ function PurchaseModal({
               requestedBy: g('requestedBy'),
               requiredDate: g('date'),
               currency: getDefaultCurrency(),
-              items: lineItems.map((item) => ({
-                ...item,
-                quantity: Number(item.quantity),
-                unitPrice: Number(item.unitPrice),
-                taxRate: Number(g('taxRate')),
-              })),
+              items: purchaseItems,
               notes: optional('notes'),
             });
           else if (view === 'purchase-orders' || view === 'bills')
@@ -1337,15 +1484,11 @@ function PurchaseModal({
               [view === 'purchase-orders' ? 'orderDate' : 'issueDate']: g('startDate'),
               [view === 'purchase-orders' ? 'deliveryDate' : 'dueDate']: g('date'),
               currency: getDefaultCurrency(),
-              items: lineItems.map((item) => ({
-                ...item,
-                quantity: Number(item.quantity),
-                unitPrice: Number(item.unitPrice),
-                taxRate: Number(g('taxRate')),
-              })),
+              items: purchaseItems,
               notes: optional('notes'),
             });
-          else if (view === 'expenses')
+          else if (view === 'expenses') {
+            const selectedRate = taxRates.find((rate) => rate.id === g('taxRateId'));
             submit({
               supplierId: optional('supplierId'),
               projectId: optional('projectId'),
@@ -1355,11 +1498,13 @@ function PurchaseModal({
               merchant: g('merchant'),
               category: g('category'),
               amount: Number(g('amount')),
-              taxAmount: Number(g('taxAmount')),
+              ...(selectedRate
+                ? { taxRateId: selectedRate.id, taxRateVersion: selectedRate.version }
+                : {}),
               currency: getDefaultCurrency(),
               notes: optional('notes'),
             });
-          else
+          } else
             submit({
               billId: g('billId'),
               bankAccountId: optional('bankAccountId'),
@@ -1444,8 +1589,18 @@ function PurchaseModal({
               <>
                 <label className="full">
                   Project (optional; project costs are tracked separately)
-                  <select name="projectId" defaultValue=""><option value="">General business expense</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select>
-                  <small className="field-hint">Project expenses use your organization’s base currency. Variance cost excludes recoverable tax.</small>
+                  <select name="projectId" defaultValue="">
+                    <option value="">General business expense</option>
+                    {projects.map((project) => (
+                      <option key={project.id} value={project.id}>
+                        {project.code} · {project.name}
+                      </option>
+                    ))}
+                  </select>
+                  <small className="field-hint">
+                    Project expenses use your organization’s base currency. Variance cost excludes
+                    recoverable tax.
+                  </small>
                 </label>
                 <label>
                   Reference
@@ -1509,7 +1664,11 @@ function PurchaseModal({
                     name="supplierId"
                     required
                     value={view === 'bills' ? billSupplierId : undefined}
-                    onChange={view === 'bills' ? (event) => setBillSupplierId(event.target.value) : undefined}
+                    onChange={
+                      view === 'bills'
+                        ? (event) => setBillSupplierId(event.target.value)
+                        : undefined
+                    }
                   >
                     <option value="" disabled>
                       Select supplier
@@ -1547,9 +1706,11 @@ function PurchaseModal({
                   name="startDate"
                   type="date"
                   required
-                  value={view === 'bills' ? billIssueDate : undefined}
-                  defaultValue={view === 'purchase-orders' ? today : undefined}
-                  onChange={view === 'bills' ? (event) => setBillIssueDate(event.target.value) : undefined}
+                  value={view === 'bills' ? billIssueDate : taxDate}
+                  onChange={(event) => {
+                    if (view === 'bills') setBillIssueDate(event.target.value);
+                    else setTaxDate(event.target.value);
+                  }}
                 />
               </label>
             )}
@@ -1567,12 +1728,32 @@ function PurchaseModal({
               <input
                 name="date"
                 type="date"
-                defaultValue={view === 'bills' ? undefined : today}
-                value={view === 'bills' ? billDuePreview : undefined}
+                defaultValue={
+                  view === 'bills' || view === 'purchase-requests' || view === 'expenses'
+                    ? undefined
+                    : today
+                }
+                value={
+                  view === 'bills'
+                    ? billDuePreview
+                    : view === 'purchase-requests' || view === 'expenses'
+                      ? taxDate
+                      : undefined
+                }
+                onChange={
+                  view === 'purchase-requests' || view === 'expenses'
+                    ? (event) => setTaxDate(event.target.value)
+                    : undefined
+                }
                 readOnly={view === 'bills'}
                 required
               />
-              {view === 'bills' && <small className="field-hint">Calculated from supplier terms: {billTermsDays === 0 ? 'due on receipt' : `${billTermsDays} days`}.</small>}
+              {view === 'bills' && (
+                <small className="field-hint">
+                  Calculated from supplier terms:{' '}
+                  {billTermsDays === 0 ? 'due on receipt' : `${billTermsDays} days`}.
+                </small>
+              )}
             </label>
             {line && (
               <div className="invoice-line-editor full">
@@ -1581,7 +1762,7 @@ function PurchaseModal({
                   <small>Add multiple items to this transaction.</small>
                 </div>
                 {lineItems.map((item, index) => (
-                  <div className="invoice-line-editor__row" key={index}>
+                  <div className="invoice-line-editor__row purchase-line-editor__row" key={index}>
                     <label>
                       Name
                       <input
@@ -1620,20 +1801,26 @@ function PurchaseModal({
                         onChange={(event) => updateLine(index, 'unitPrice', event.target.value)}
                       />
                     </label>
+                    <label>
+                      Tax rate
+                      <select
+                        value={item.taxRateId}
+                        onChange={(event) => updateLineTaxRate(index, event.target.value)}
+                      >
+                        <option value="">No tax</option>
+                        {taxRates.map((rate) => (
+                          <option key={rate.id} value={rate.id}>
+                            {rate.name} ({Number(rate.rate)}%)
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
                 ))}
-                <label className="full">
-                  Tax %<input name="taxRate" type="number" min="0" step=".01" defaultValue="0" />
-                </label>
                 <button
                   type="button"
                   className="invoice-line-editor__add"
-                  onClick={() =>
-                    setLineItems((items) => [
-                      ...items,
-                      { name: '', description: '', quantity: '', unitPrice: '' },
-                    ])
-                  }
+                  onClick={() => setLineItems((items) => [...items, emptyPurchaseLine()])}
                 >
                   <Plus size={16} /> Add another item
                 </button>
@@ -1643,13 +1830,41 @@ function PurchaseModal({
               <>
                 <label>
                   Amount
-                  <input name="amount" type="number" min=".01" step=".01" required />
+                  <input
+                    name="amount"
+                    type="number"
+                    min=".01"
+                    step=".01"
+                    value={view === 'expenses' ? expenseAmount : undefined}
+                    onChange={
+                      view === 'expenses'
+                        ? (event) => setExpenseAmount(event.target.value)
+                        : undefined
+                    }
+                    required
+                  />
                 </label>
                 {view === 'expenses' && (
                   <label>
-                    Tax amount
-                    <input name="taxAmount" type="number" min="0" step=".01" defaultValue="0" />
+                    Tax rate
+                    <select
+                      name="taxRateId"
+                      value={expenseTaxRateId}
+                      onChange={(event) => setExpenseTaxRateId(event.target.value)}
+                    >
+                      <option value="">No tax</option>
+                      {taxRates.map((rate) => (
+                        <option key={rate.id} value={rate.id}>
+                          {rate.name} ({Number(rate.rate)}%)
+                        </option>
+                      ))}
+                    </select>
                   </label>
+                )}
+                {view === 'expenses' && (
+                  <small className="field-hint full">
+                    Amount includes tax. Tax portion: {money(String(expenseTaxPreview))}.
+                  </small>
                 )}
                 <label className="full">
                   Pay from account (optional)
@@ -1671,6 +1886,11 @@ function PurchaseModal({
           </>
         )}
         {error && <p className="form-error full">{error}</p>}
+        {taxRateError && (
+          <p className="form-error full" role="alert">
+            {taxRateError}
+          </p>
+        )}
       </form>
     </Modal>
   );

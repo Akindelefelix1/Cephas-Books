@@ -39,6 +39,11 @@ export interface PurchaseRow {
   paidAmount?: string;
   amount?: string;
   taxAmount?: string;
+  taxRateId?: string | null;
+  taxRateVersion?: number | null;
+  taxRate?: string;
+  taxName?: string;
+  taxRateSetting?: { id: string; name: string } | null;
   method?: string;
   notes?: string;
   reversedAt?: string;
@@ -97,6 +102,11 @@ export interface Line {
   quantity: number;
   unitPrice: number;
   taxRate: number;
+  taxRateId?: string | null;
+  taxRateVersion?: number | null;
+  taxName?: string;
+  taxAmount?: number;
+  lineTotal?: number;
 }
 export interface PurchaseSummary {
   suppliers: number;
@@ -105,7 +115,11 @@ export interface PurchaseSummary {
   payable: string;
   expenses: string;
 }
-export interface PurchaseProjectOption { id: string; code: string; name: string }
+export interface PurchaseProjectOption {
+  id: string;
+  code: string;
+  name: string;
+}
 const query = (search: string, status = '') => new URLSearchParams({ search, status }).toString();
 const post = (path: string, data: object, method = 'POST') =>
   authorizedRequest<PurchaseRow>(path, { method, body: JSON.stringify(data) });

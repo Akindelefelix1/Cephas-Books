@@ -47,6 +47,12 @@ Tax rates are configured for the company's country and optional state or region.
 
 Finance Manager, Sales Manager, and Inventory Manager roles provide focused access to their respective modules. Administrators can create custom roles and select permissions. Self-approval is blocked by default; only owners and administrators can change transaction-specific exceptions. Approval-policy settings are cached for authorized users but can only be changed online.
 
+## Accounting automation
+
+Invoice due dates and tax are calculated from the saved payment terms and effective tax rates. Customer outstanding balances are derived from invoices, payments, credits, and POS credit; goods receipts and warehouse transfers update stock through transactional movements. Due and overdue invoice and bill reminders are checked hourly.
+
+Fixed-asset depreciation schedules are calculated from each asset's settings. Automatic journal posting is optional per asset and can be enabled when creating an asset or configuring its schedule; enabled assets are checked daily and all due periods are posted. Reversed periods are intentionally left for manual review. This server-side posting requires the backend to be running and is not performed while offline.
+
 ## Run the frontend without Docker
 
 ```bash

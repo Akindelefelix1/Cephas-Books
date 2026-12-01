@@ -555,6 +555,7 @@ function EntryModal({
                     usefulLifeYears: Number(g('usefulLifeYears')),
                     method: g('method'),
                     frequency: g('frequency'),
+                    autoPost: f.get('autoPost') === 'on',
                     ...(g('reducingBalanceRate') ? { reducingBalanceRate: Number(g('reducingBalanceRate')) } : {}),
                   },
                 } : {}),
@@ -673,6 +674,10 @@ function EntryModal({
                   </label>
                 )}
                 <small className="full">Straight-line depreciation is spread evenly over the useful life. Reducing balance uses the entered annual rate or derives one from cost, residual value, and useful life; the final period is capped at residual value.</small>
+                <label className="full">
+                  <span><input name="autoPost" type="checkbox" /> Automatically post due depreciation journals</span>
+                  <small>When enabled, due periods are posted daily. Reversed periods always require manual review.</small>
+                </label>
               </>
             )}
             <label className="full">
@@ -751,6 +756,7 @@ function AssetDepreciationModal({
                   usefulLifeYears: Number(form.get('usefulLifeYears')),
                   method,
                   frequency: String(form.get('frequency')) as NonNullable<AssetDepreciationSummary['settings']>['frequency'],
+                  autoPost: form.get('autoPost') === 'on',
                   ...(String(form.get('reducingBalanceRate') ?? '') ? { reducingBalanceRate: Number(form.get('reducingBalanceRate')) } : {}),
                 });
               }}
@@ -761,6 +767,10 @@ function AssetDepreciationModal({
               <label>Method<select name="method" defaultValue={settings?.method ?? 'STRAIGHT_LINE'}><option value="STRAIGHT_LINE">Straight-line</option><option value="REDUCING_BALANCE">Reducing balance</option></select></label>
               <label>Frequency<select name="frequency" defaultValue={settings?.frequency ?? 'MONTHLY'}><option value="MONTHLY">Monthly</option><option value="QUARTERLY">Quarterly</option><option value="ANNUALLY">Annually</option></select></label>
               <label className="full">Annual reducing balance rate (%)<input name="reducingBalanceRate" type="number" min=".01" max="100" step=".01" defaultValue={settings?.reducingBalanceRate} placeholder="Optional; calculated from asset life when blank" /></label>
+              <label className="full">
+                <span><input name="autoPost" type="checkbox" defaultChecked={settings?.autoPost ?? false} /> Automatically post due depreciation journals</span>
+                <small>When enabled, due periods are posted daily. Reversed periods always require manual review.</small>
+              </label>
               {canManage && <button className="button full" disabled={busy || offline}>{offline ? 'Connect to save settings' : busy ? 'Saving…' : 'Save depreciation settings'}</button>}
             </form>
           )}
@@ -770,6 +780,30 @@ function AssetDepreciationModal({
                 {settings?.method === 'STRAIGHT_LINE' ? 'Straight-line' : 'Reducing balance'} · {settings?.frequency?.toLowerCase()} · {settings?.usefulLifeYears} years · residual {money(settings?.residualValue ?? 0)}
                 {settings?.method === 'REDUCING_BALANCE' ? ` · annual rate ${settings.reducingBalanceRate ?? 'derived'}${settings.reducingBalanceRate === undefined ? '' : '%'}` : ''}
               </p>
+              <div className="banking-alert" role="status">
+                {settings?.autoPost
+                  ? 'Automatic posting is enabled. Due depreciation journals are posted daily; reversed periods require manual review.'
+                  : 'The depreciation schedule is calculated automatically. Posting remains manual.'}
+              </div>
+              {canManage && settings && (
+                <form
+                  className="form-grid asset-depreciation__settings"
+                  autoComplete="off"
+                  onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                    event.preventDefault();
+                    const form = new FormData(event.currentTarget);
+                    onSave({ ...settings, autoPost: form.get('autoPost') === 'on' });
+                  }}
+                >
+                  <label className="full">
+                    <span><input name="autoPost" type="checkbox" defaultChecked={settings.autoPost} /> Automatically post due depreciation journals</span>
+                    <small>Reversed periods always require manual review. This preference can be changed after journals are generated.</small>
+                  </label>
+                  <button className="button full" disabled={busy || offline}>
+                    {offline ? 'Connect to change automation' : busy ? 'Saving…' : 'Save posting preference'}
+                  </button>
+                </form>
+              )}
               {data.asset.status === 'DISPOSED' && <div className="banking-alert">This asset has been disposed and cannot accrue further depreciation.</div>}
               {!['ACTIVE', 'DISPOSED'].includes(data.asset.status) && <div className="banking-alert">Only an active asset can generate depreciation journals. Activate this asset first if it is still in service.</div>}
               {data.nextDue?.status === 'REVERSED' && <div className="banking-alert">This period was reversed and is ready to regenerate. If later periods were posted, reverse those in reverse chronological order first.</div>}

@@ -93,6 +93,7 @@ export interface AssetDepreciationSummary {
     method: 'STRAIGHT_LINE' | 'REDUCING_BALANCE';
     frequency: 'MONTHLY' | 'QUARTERLY' | 'ANNUALLY';
     reducingBalanceRate?: number;
+    autoPost: boolean;
   } | null;
   cost: string;
   accumulatedDepreciation: string;
