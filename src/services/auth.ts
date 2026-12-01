@@ -2,7 +2,7 @@ import { notifyError } from '@/utils/actions';
 import { activateOfflineMode, cacheBulkWorkspace, clearOfflineApiSnapshots, deactivateOfflineMode, enqueueOfflineWrite, getOfflineBulkSnapshot, getOfflineQueue, getOfflineSnapshot, isWorkingOffline, removeOfflineWrite, replaceOfflineWrite, saveOfflineSnapshot, type OfflineSnapshot } from './offline';
 
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ?? 'https://cephasbooks-be.onrender.com/api'
+  import.meta.env.VITE_API_BASE_URL ?? 'https://books-api.cephassuite.com/api'
 ).replace(/\/$/, '');
 
 export interface AuthTokens {

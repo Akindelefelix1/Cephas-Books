@@ -27,7 +27,7 @@ audit all the today's mplementation forany gap, error or inconistency with the e
 
 Compose builds the backend from `../CephasBooks-BE`, runs its Prisma migrations, and keeps database data in the `cephas_postgres` Docker volume. To stop the stack, press Ctrl+C and run `docker compose down`. To remove the local database too, run `docker compose down -v`.
 
-The default database password and JWT secrets are for local development only. You can override them in a root `.env` file using `POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. To use the deployed backend instead, set `VITE_API_BASE_URL` in a frontend `.env` file and run the Vite commands below.
+The default database password and JWT secrets are for local development only. You can override them in a root `.env` file using `POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. The `main` branch defaults to the Contabo API (`https://books-api.cephassuite.com/api`); `staging` defaults to the Render API (`https://cephasbooks-be.onrender.com/api`). Keep each frontend deployment's `VITE_API_BASE_URL` environment variable aligned with its branch if it is explicitly set, since build-time environment values override the branch default. Local development can set it to `http://localhost:3000/api`.
 
 New accounts need email verification, and registration rejects known disposable email domains; use a permanent email address. For local registration, add `ZOHO_MAIL_API_URL`, `ZOHO_MAIL_API_TOKEN`, and `EMAIL_FROM` to the root `.env`; otherwise use an account already registered in the local database.
 
