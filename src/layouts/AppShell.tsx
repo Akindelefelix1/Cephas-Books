@@ -242,7 +242,7 @@ export function AppShell({ active, onNavigate, onQuickCreate, identity, children
         }}
       >
         <div className="sidebar__brand">
-          <Logo imageUrl={organizationLogo || undefined} />
+          <Logo imageUrl={organizationLogo || undefined} compact />
           <button
             type="button"
             className="icon-button sidebar-collapse-button"
