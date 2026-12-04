@@ -120,6 +120,58 @@ const arrayValue = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value a
 const pluralize = (label: string, count?: number) =>
   count === 1 ? label : label.endsWith('s') ? label : label.endsWith('y') ? `${label.slice(0, -1)}ies` : `${label}s`;
 
+const maximumLogoUploadBytes = 10 * 1024 * 1024;
+const maximumStoredLogoBytes = 500 * 1024;
+
+function readAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === 'string'
+      ? resolve(reader.result)
+      : reject(new Error('The selected logo could not be read.'));
+    reader.onerror = () => reject(new Error('The selected logo could not be read.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function prepareOrganizationLogo(file: File): Promise<string> {
+  if (file.size <= maximumStoredLogoBytes) return readAsDataUrl(file);
+
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) {
+    bitmap.close();
+    throw new Error('This browser cannot optimize the selected logo.');
+  }
+
+  try {
+    let scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    for (let resize = 0; resize < 5; resize += 1) {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      for (const quality of [0.9, 0.8, 0.7, 0.6]) {
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, 'image/webp', quality),
+        );
+        if (!blob || blob.type !== 'image/webp')
+          throw new Error('This browser cannot optimize the selected logo as WebP.');
+        if (blob.size <= maximumStoredLogoBytes) return readAsDataUrl(blob);
+      }
+      scale *= 0.8;
+    }
+  } finally {
+    bitmap.close();
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  throw new Error('The selected logo could not be optimized to fit. Try a simpler image.');
+}
+
 export function OrganizationSettingsPage({
   view,
   role,
@@ -379,7 +431,7 @@ export function OrganizationSettingsPage({
             <span>{organizationLogo ? <img src={organizationLogo} alt="Company logo preview" /> : admin.organization.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span>
             <div>
               <strong>Company logo</strong>
-              <p>Shown in the app navigation, invoices, and sales receipts. PNG, JPEG, or WebP up to 10MB.</p>
+              <p>Shown in the app navigation, invoices, and sales receipts. PNG, JPEG, or WebP up to 10 MB; larger files are optimized automatically.</p>
               {canManage && <label className="button button--secondary company-logo-upload__button">
                 Upload logo
                 <input
@@ -394,22 +446,22 @@ export function OrganizationSettingsPage({
                       setError('Choose a PNG, JPEG, or WebP image.');
                       return;
                     }
-                    if (file.size > 10000 * 1024) {
-                      setError('The company logo must be 10MB or smaller.');
+                    if (file.size > maximumLogoUploadBytes) {
+                      setError('The company logo must be 10 MB or smaller.');
                       return;
                     }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      if (typeof reader.result !== 'string') return;
+                    void prepareOrganizationLogo(file).then((logoUrl) => {
                       void run(
-                        () => organizationApi.updateSection('profile', { ...profile, logoUrl: reader.result }),
+                        () => organizationApi.updateSection('profile', { ...profile, logoUrl }),
                         'Company logo saved',
                       ).then((saved) => {
-                        if (saved) window.dispatchEvent(new Event('cephas:organization-logo-updated'));
+                        if (saved) window.dispatchEvent(new CustomEvent('cephas:organization-logo-updated', {
+                          detail: { logoUrl },
+                        }));
                       });
-                    };
-                    reader.onerror = () => setError('The selected logo could not be read.');
-                    reader.readAsDataURL(file);
+                    }).catch((caught) => {
+                      setError(caught instanceof Error ? caught.message : 'The selected logo could not be prepared.');
+                    });
                   }}
                   className="company-logo-upload__input"
                 />
@@ -419,7 +471,9 @@ export function OrganizationSettingsPage({
                   const { logoUrl: _logoUrl, ...profileWithoutLogo } = profile;
                   return organizationApi.updateSection('profile', profileWithoutLogo);
                 }, 'Company logo removed').then((saved) => {
-                  if (saved) window.dispatchEvent(new Event('cephas:organization-logo-updated'));
+                  if (saved) window.dispatchEvent(new CustomEvent('cephas:organization-logo-updated', {
+                    detail: { logoUrl: '' },
+                  }));
                 });
               }}>Remove logo</button>}
             </div>

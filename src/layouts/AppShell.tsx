@@ -19,7 +19,13 @@ import { allNavigation, primaryNavigation, secondaryNavigation } from '@/data/na
 import { Modal } from '@/components/ui/Modal';
 import { can, canAccessRoute } from '@/utils/permissions';
 import { getQueuedPosSales } from '@/services/pos';
-import { isWorkingOffline } from '@/services/offline';
+import {
+  getOfflineQueue,
+  getOfflineSnapshot,
+  getOfflineSnapshotIdentity,
+  isWorkingOffline,
+  saveOfflineSnapshot,
+} from '@/services/offline';
 import { workflowApi } from '@/services/workflow';
 import { organizationApi } from '@/services/organization';
 
@@ -58,19 +64,53 @@ export function AppShell({ active, onNavigate, onQuickCreate, identity, children
   ].some((permission) => can(identity, permission));
   useEffect(() => {
     let active = true;
-    const refreshLogo = () => void organizationApi.admin().then(({ settings }) => {
-        const profile = settings.profile;
-        const logoUrl = profile && typeof profile === 'object'
-          ? (profile as Record<string, unknown>).logoUrl
-          : undefined;
-        if (active) setOrganizationLogo(typeof logoUrl === 'string' ? logoUrl : '');
-      }).catch(() => undefined);
+    let refreshVersion = 0;
+    const logoCacheKey = `organization-logo:${getOfflineSnapshotIdentity()}`;
+    const getQueuedProfile = () => getOfflineQueue()
+      .filter((item) => item.path === '/organizations/current/admin/profile' && item.method === 'PATCH')
+      .reduce<Record<string, unknown> | null>((latest, item) => {
+        try {
+          const data = (JSON.parse(item.body ?? '{}') as { data?: unknown }).data;
+          return data && typeof data === 'object' && !Array.isArray(data)
+            ? data as Record<string, unknown>
+            : latest;
+        } catch {
+          return latest;
+        }
+      }, null);
+    const refreshLogo = () => {
+      const version = ++refreshVersion;
+      void organizationApi.admin().then(({ settings }) => {
+        const queuedProfile = getQueuedProfile();
+        const profile = queuedProfile ?? (settings.profile && typeof settings.profile === 'object'
+          ? settings.profile as Record<string, unknown>
+          : {});
+        const logoUrl = typeof profile.logoUrl === 'string' ? profile.logoUrl : '';
+        saveOfflineSnapshot(logoCacheKey, logoUrl);
+        if (active && version === refreshVersion) setOrganizationLogo(logoUrl);
+      }).catch(() => {
+        const queuedProfile = getQueuedProfile();
+        const cachedLogo = queuedProfile
+          ? typeof queuedProfile.logoUrl === 'string' ? queuedProfile.logoUrl : ''
+          : getOfflineSnapshot<string>(logoCacheKey) ?? '';
+        if (active && version === refreshVersion) setOrganizationLogo(cachedLogo);
+      });
+    };
+    const handleLogoUpdated = (event: Event) => {
+      if (event instanceof CustomEvent && typeof event.detail?.logoUrl === 'string') {
+        refreshVersion += 1;
+        setOrganizationLogo(event.detail.logoUrl);
+        saveOfflineSnapshot(logoCacheKey, event.detail.logoUrl);
+        return;
+      }
+      refreshLogo();
+    };
     refreshLogo();
-    window.addEventListener('cephas:organization-logo-updated', refreshLogo);
+    window.addEventListener('cephas:organization-logo-updated', handleLogoUpdated);
     window.addEventListener('storage', refreshLogo);
     return () => {
       active = false;
-      window.removeEventListener('cephas:organization-logo-updated', refreshLogo);
+      window.removeEventListener('cephas:organization-logo-updated', handleLogoUpdated);
       window.removeEventListener('storage', refreshLogo);
     };
   }, []);

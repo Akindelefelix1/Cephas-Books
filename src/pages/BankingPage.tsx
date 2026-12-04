@@ -40,6 +40,12 @@ const money = (value: string | number, currency = 'NGN') =>
     Number(value),
   );
 const date = (value: string) => formatBusinessDate(value);
+const todayDateInputValue = () => {
+  const today = new Date();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return `${today.getFullYear()}-${month}-${day}`;
+};
 const errorMessage = (error: unknown) =>
   error instanceof ApiError || error instanceof Error ? error.message : 'Something went wrong.';
 const isQueuedOffline = (result: unknown): result is { queuedOffline: true } =>
@@ -1306,11 +1312,13 @@ function TransactionModal({
   onClose: () => void;
   onSubmit: (data: TransactionFormData) => void;
 }) {
+  const [validationError, setValidationError] = useState('');
   const [rows, setRows] = useState([
     { name: '', description: '', reference: '', amount: '', receiptMode: 'none', receiptUrl: '' },
   ]);
   useEffect(() => {
-    if (open)
+    if (open) {
+      setValidationError('');
       setRows([
         {
           name: '',
@@ -1321,6 +1329,7 @@ function TransactionModal({
           receiptUrl: '',
         },
       ]);
+    }
   }, [open]);
   const updateRow = (index: number, field: keyof (typeof rows)[number], value: string) =>
     setRows((current) =>
@@ -1349,10 +1358,35 @@ function TransactionModal({
         onSubmit={(e: FormEvent<HTMLFormElement>) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
+          const selectedAccountId = String(f.get('bankAccountId') ?? '').trim();
+          const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
+          const bankAccountId = selectedAccount?.id ?? '';
+          const rawDate = String(f.get('transactionDate') ?? '');
+          const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawDate);
+          const parsedDate = dateMatch ? new Date(`${rawDate}T00:00:00.000Z`) : null;
+          const normalizedDate = parsedDate && !Number.isNaN(parsedDate.getTime())
+            ? parsedDate.toISOString().slice(0, 10)
+            : '';
+          const transactionDate = normalizedDate === rawDate ? normalizedDate : '';
+          const rawType = String(f.get('type') ?? '');
+          const type = rawType === 'MONEY_IN' || rawType === 'MONEY_OUT' ? rawType : null;
+          if (!bankAccountId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bankAccountId)) {
+            setValidationError('Select a valid bank account. Refresh the accounts list and try again.');
+            return;
+          }
+          if (!transactionDate) {
+            setValidationError('Enter a valid transaction date.');
+            return;
+          }
+          if (!type) {
+            setValidationError('Choose Money in or Money out.');
+            return;
+          }
+          setValidationError('');
           onSubmit({
-            bankAccountId: String(f.get('accountId')),
-            transactionDate: String(f.get('date')),
-            type: String(f.get('type')) as TransactionFormData['type'],
+            bankAccountId,
+            transactionDate,
+            type,
             notes: String(f.get('notes')).trim() || undefined,
             transactions: rows.map((row) => ({
               name: row.name,
@@ -1366,7 +1400,7 @@ function TransactionModal({
       >
         <label className="full">
           Bank account
-          <select name="accountId" required defaultValue="">
+          <select name="bankAccountId" required defaultValue="">
             <option value="" disabled>
               Select account
             </option>
@@ -1387,10 +1421,10 @@ function TransactionModal({
         <label>
           Date
           <input
-            name="date"
+            name="transactionDate"
             type="date"
             required
-            defaultValue={new Date().toISOString().slice(0, 10)}
+            defaultValue={todayDateInputValue()}
           />
         </label>
         <div className="transaction-line-editor full">
@@ -1500,7 +1534,7 @@ function TransactionModal({
           Notes
           <textarea name="notes" maxLength={1000} />
         </label>
-        {error && <p className="form-error full">{error}</p>}
+        {(validationError || error) && <p className="form-error full">{validationError || error}</p>}
       </form>
     </Modal>
   );

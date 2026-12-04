@@ -992,6 +992,14 @@
   background: #fff;
   object-fit: contain;
 }
+.company-logo-upload > div {
+  min-width: 0;
+  flex: 1;
+}
+.company-logo-upload p {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
 .company-logo-upload__button {
   position: relative;
   display: inline-flex;
@@ -1022,6 +1030,20 @@
   padding: 0;
   font-size: 0.65rem;
   font-weight: 700;
+}
+@media (max-width: 620px) {
+  .company-logo-upload {
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .company-logo-upload > span {
+    width: 54px;
+    height: 54px;
+    flex: 0 0 54px;
+  }
+  .company-logo-upload__button {
+    margin: 4px 12px 0 0;
+  }
 }
 .settings-main hr {
   border: 0;
