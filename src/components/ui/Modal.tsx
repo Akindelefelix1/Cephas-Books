@@ -6,6 +6,7 @@ import {
   type PropsWithChildren,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface ModalProps extends PropsWithChildren {
@@ -62,7 +63,7 @@ export function Modal({ open, title, subtitle, footer, onClose, wide, children }
     }
   };
   if (!open) return null;
-  return (
+  return createPortal(
     <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
       <section
         ref={dialogRef}
@@ -87,6 +88,7 @@ export function Modal({ open, title, subtitle, footer, onClose, wide, children }
         <div className="modal__body">{children}</div>
         {footer && <footer className="modal__footer">{footer}</footer>}
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }

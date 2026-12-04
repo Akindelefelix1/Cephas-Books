@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Download, Plus, Printer } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { Modal } from '@/components/ui/Modal';
+import { RowActionsMenu } from '@/components/ui/RowActionsMenu';
 import { ConfirmModal, type Confirmation } from '@/components/ui/ConfirmModal';
 import { StatsGrid } from '@/components/ui/StatsGrid';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -386,7 +387,7 @@ export function PurchasesSpendingPage({ view, role }: { view: PurchaseView; role
                     ))}
                     {showActions && (
                       <td>
-                        <div className="inline-actions">
+                        <div className="inline-actions"><RowActionsMenu title="Purchase actions" label="Open purchase actions">
                           {rowActions(
                             view,
                             r,
@@ -419,7 +420,7 @@ export function PurchasesSpendingPage({ view, role }: { view: PurchaseView; role
                                 : void openGrn(r as PurchaseRow),
                             offlineMode,
                           )}
-                        </div>
+                        </RowActionsMenu></div>
                       </td>
                     )}
                   </tr>

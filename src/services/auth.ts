@@ -836,8 +836,47 @@ export async function authorizedRequest<T>(path: string, init: RequestInit = {})
 }
 
 export async function syncOfflineChanges(): Promise<void> {
+  const syncedCustomerIds = new Map<string, string>();
+  const replaceQueuedCustomerReferences = (temporaryId: string, customerId: string) => {
+    for (const queued of getOfflineQueue()) {
+      if (!queued.body) continue;
+      try {
+        const data = JSON.parse(queued.body) as Record<string, unknown>;
+        if (data.customerId !== temporaryId) continue;
+        data.customerId = customerId;
+        replaceOfflineWrite(queued.id, queued.path, queued.method, JSON.stringify(data));
+      } catch {
+        // Keep malformed queued work untouched so its normal sync error remains visible.
+      }
+    }
+  };
   for (const item of getOfflineQueue()) {
-    const result = await performAuthorizedRequest<Record<string, unknown>>(item.path, { method: item.method, body: item.body });
+    let body = item.body;
+    let queuedData: Record<string, unknown> | undefined;
+    if (body) {
+      try {
+        queuedData = JSON.parse(body) as Record<string, unknown>;
+        const customerId = queuedData.customerId;
+        if (typeof customerId === 'string' && customerId.startsWith('offline:')) {
+          const resolvedCustomerId = syncedCustomerIds.get(customerId);
+          if (!resolvedCustomerId)
+            throw new ApiError('A customer linked to this queued record has not synced yet. Keep the device online and retry.', 503);
+          queuedData.customerId = resolvedCustomerId;
+          body = JSON.stringify(queuedData);
+        }
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        // Keep the original request body so the server can report malformed queued data.
+      }
+    }
+    const result = await performAuthorizedRequest<Record<string, unknown>>(item.path, { method: item.method, body });
+    if (item.path === '/customers' && item.method === 'POST') {
+      if (typeof result.id !== 'string')
+        throw new ApiError('The server saved a customer but did not return its ID. Keep the queue and retry after checking the customer list.', 503);
+      const temporaryId = `offline:${item.id}`;
+      syncedCustomerIds.set(temporaryId, result.id);
+      replaceQueuedCustomerReferences(temporaryId, result.id);
+    }
     if (item.path === '/invoices' && item.method === 'POST' && item.body) {
       const queuedBody = JSON.parse(item.body) as Record<string, unknown>;
       if (queuedBody.sendEmail === true && result.emailSent === false && typeof result.id === 'string') {

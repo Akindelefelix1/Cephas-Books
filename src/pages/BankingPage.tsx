@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { Archive, Download, Eye, EyeOff, MoreHorizontal, Plus, Upload } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { RowActionsMenu } from '@/components/ui/RowActionsMenu';
 import { ConfirmModal, type Confirmation } from '@/components/ui/ConfirmModal';
 import { StatsGrid } from '@/components/ui/StatsGrid';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -731,7 +732,7 @@ function TransactionPanel({
                 </td>
                 {canManage && (
                   <td>
-                    <div className="inline-actions">
+                    <div className="inline-actions"><RowActionsMenu title="Bank transaction actions" label="Open bank transaction actions">
                       {reconciliation ? (
                         <>
                           <button onClick={() => onStatus(row.id, 'RECONCILED')}>Reconcile</button>
@@ -740,7 +741,7 @@ function TransactionPanel({
                       ) : (
                         <button onClick={() => onReverse(row.id)}>Reverse</button>
                       )}
-                    </div>
+                    </RowActionsMenu></div>
                   </td>
                 )}
               </tr>

@@ -2038,4 +2038,16 @@
     padding-bottom: 20px;
     padding-bottom: max(20px, calc(12px + env(safe-area-inset-bottom, 0px)));
   }
+  .inline-actions .row-actions-menu__trigger,
+  .quotation-card__actions .row-actions-menu__trigger {
+    width: 44px;
+    height: 44px;
+  }
+  .row-actions-menu__content {
+    width: 100%;
+    min-width: 0;
+  }
+  .row-actions-menu__content button {
+    min-height: 48px;
+  }
 }

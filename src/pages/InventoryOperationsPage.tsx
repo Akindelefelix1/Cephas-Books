@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { RowActionsMenu } from '@/components/ui/RowActionsMenu';
 import { StatsGrid } from '@/components/ui/StatsGrid';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { confirmAction, downloadText } from '@/utils/actions';
@@ -612,7 +613,7 @@ export function InventoryOperationsPage({
                     ))}
                     {(canEdit || canApprove || view === 'projects') && (
                       <td>
-                        <div className="inline-actions">
+                        <div className="inline-actions"><RowActionsMenu title="Record actions" label="Open record actions">
                           {rowActions(
                             view,
                             row,
@@ -631,7 +632,7 @@ export function InventoryOperationsPage({
                               : undefined,
                             view === 'projects' ? () => void openVariance(row as Project) : undefined,
                           )}
-                        </div>
+                        </RowActionsMenu></div>
                       </td>
                     )}
                   </tr>

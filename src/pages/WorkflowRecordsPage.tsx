@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Bell, BellRing, Download, FileText, Play, Plus, Smartphone, Trash2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { RowActionsMenu } from '@/components/ui/RowActionsMenu';
 import { StatsGrid } from '@/components/ui/StatsGrid';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { confirmAction } from '@/utils/actions';
@@ -558,7 +559,7 @@ function RecordsTable({
                 <td key={i}>{x}</td>
               ))}
               <td>
-                <div className="inline-actions">
+                <div className="inline-actions"><RowActionsMenu title="Record actions" label="Open record actions">
                   {view === 'documents' && (
                     <>
                       <button
@@ -719,7 +720,7 @@ function RecordsTable({
                       )}
                     </>
                   )}
-                </div>
+                </RowActionsMenu></div>
               </td>
             </tr>
           ))}

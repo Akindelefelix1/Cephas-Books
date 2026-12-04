@@ -3520,7 +3520,8 @@
   font-weight: 700;
   padding: 7px 9px;
 }
-.inline-actions .invoice-actions-trigger {
+.inline-actions .row-actions-menu__trigger,
+.quotation-card__actions .row-actions-menu__trigger {
   display: inline-grid;
   width: 36px;
   height: 36px;
@@ -3529,17 +3530,19 @@
   border-radius: 9px;
   color: #46536a;
 }
-.inline-actions .invoice-actions-trigger:hover,
-.inline-actions .invoice-actions-trigger:focus-visible {
+.inline-actions .row-actions-menu__trigger:hover,
+.inline-actions .row-actions-menu__trigger:focus-visible,
+.quotation-card__actions .row-actions-menu__trigger:hover,
+.quotation-card__actions .row-actions-menu__trigger:focus-visible {
   background: #f1f5ff;
   color: #1736c8;
 }
-.invoice-actions-menu {
+.row-actions-menu__content {
   display: grid;
   gap: 8px;
   min-width: min(320px, 72vw);
 }
-.invoice-actions-menu button {
+.row-actions-menu__content button {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -3555,14 +3558,11 @@
   text-align: left;
   cursor: pointer;
 }
-.invoice-actions-menu button:hover,
-.invoice-actions-menu button:focus-visible {
+.row-actions-menu__content button:hover,
+.row-actions-menu__content button:focus-visible {
   border-color: #aebff5;
   background: #f5f7ff;
   outline: none;
-}
-.invoice-actions-menu .invoice-actions-menu__danger {
-  color: #b42318;
 }
 .spin {
   animation: banking-spin 1s linear infinite;

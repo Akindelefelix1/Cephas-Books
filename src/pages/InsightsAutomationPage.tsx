@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Bot, Download, Plus, Printer, RefreshCw, Send, Sparkles, Trash2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { RowActionsMenu } from '@/components/ui/RowActionsMenu';
 import { StatsGrid } from '@/components/ui/StatsGrid';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { confirmAction, downloadText } from '@/utils/actions';
@@ -553,7 +554,7 @@ function SavedReportsPage({
                     </td>
                     <td>{x.isArchived ? 'Archived' : 'Active'}</td>
                     <td>
-                      <div className="inline-actions">
+                      <div className="inline-actions"><RowActionsMenu title="Report actions" label={`Actions for report ${x.name}`}>
                         <button disabled={busy} onClick={() => void openReport(x)}>
                           Open
                         </button>
@@ -581,7 +582,7 @@ function SavedReportsPage({
                             <Trash2 size={15} />
                           </button>
                         )}
-                      </div>
+                      </RowActionsMenu></div>
                     </td>
                   </tr>
                 ))}
@@ -969,7 +970,7 @@ function SyncPage({ canEdit, canDelete }: { canEdit: boolean; canDelete: boolean
                     </td>
                     <td>{x.status}</td>
                     <td>
-                      <div className="inline-actions">
+                      <div className="inline-actions"><RowActionsMenu title="Sync actions" label={`Actions for sync ${x.name}`}>
                         {canEdit && (
                           <>
                             <button
@@ -1012,7 +1013,7 @@ function SyncPage({ canEdit, canDelete }: { canEdit: boolean; canDelete: boolean
                             <Trash2 size={15} />
                           </button>
                         )}
-                      </div>
+                      </RowActionsMenu></div>
                     </td>
                   </tr>
                 ))}

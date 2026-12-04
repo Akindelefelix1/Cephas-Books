@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronDown, Download, Ellipsis, Eye, Filter, History, LoaderCircle, MapPin, Plus, Send, Trash2 } from 'lucide-react';
+import { ChevronDown, Download, Eye, Filter, History, LoaderCircle, MapPin, Plus, Send, Trash2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { RowActionsMenu } from '@/components/ui/RowActionsMenu';
 import { ConfirmModal, type Confirmation } from '@/components/ui/ConfirmModal';
 import { StatsGrid } from '@/components/ui/StatsGrid';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -55,21 +56,55 @@ type QueuedCustomerPayment = {
   amount: number;
   method: string;
 };
-function applyQueuedCustomerTerms(customers: Customer[]): Customer[] {
-  const queuedTerms = new Map<string, number>();
+function applyQueuedCustomerChanges(customers: Customer[]): Customer[] {
+  const queuedChanges = new Map<string, Partial<Customer>>();
   for (const entry of getOfflineQueue()) {
     const id = /^\/customers\/([^/?]+)$/.exec(entry.path)?.[1];
-    if (!id || entry.method !== 'PATCH' || !entry.body) continue;
+    if (!id || id.startsWith('offline:')) continue;
+    if (entry.method === 'DELETE') {
+      queuedChanges.set(id, { ...queuedChanges.get(id), isActive: false });
+      continue;
+    }
+    if (entry.method !== 'PATCH' || !entry.body) continue;
     try {
       const body = JSON.parse(entry.body) as Record<string, unknown>;
+      const changes: Partial<Customer> = { ...queuedChanges.get(id) };
+      for (const field of ['name', 'displayName', 'companyName', 'email', 'phone', 'taxId', 'billingAddress', 'notes'] as const)
+        if (typeof body[field] === 'string') changes[field] = body[field] as string;
       const days = Number(body.paymentTermsDays);
-      if (Number.isInteger(days) && days >= 0 && days <= 3650) queuedTerms.set(id, days);
+      if (Number.isInteger(days) && days >= 0 && days <= 3650) changes.paymentTermsDays = days;
+      if (typeof body.isActive === 'boolean') changes.isActive = body.isActive;
+      queuedChanges.set(id, changes);
     } catch { /* keep the cached customer values if a queue entry is malformed */ }
   }
-  return customers.map((customer) => queuedTerms.has(customer.id)
-    ? { ...customer, paymentTermsDays: queuedTerms.get(customer.id)! }
+  return customers.map((customer) => queuedChanges.has(customer.id)
+    ? { ...customer, ...queuedChanges.get(customer.id) }
     : customer);
 }
+const queuedOfflineCustomers = (): Customer[] =>
+  getOfflineQueue().flatMap((entry) => {
+    if (entry.path !== '/customers' || entry.method !== 'POST' || !entry.body) return [];
+    try {
+      const data = JSON.parse(entry.body) as Record<string, unknown>;
+      const displayName = typeof data.displayName === 'string' ? data.displayName.trim() : '';
+      if (!displayName) return [];
+      const optionalString = (key: string) => typeof data[key] === 'string' ? String(data[key]) : undefined;
+      return [{
+        id: `offline:${entry.id}`,
+        name: optionalString('name'),
+        displayName,
+        companyName: optionalString('companyName'),
+        email: optionalString('email'),
+        phone: optionalString('phone'),
+        taxId: optionalString('taxId'),
+        billingAddress: optionalString('billingAddress'),
+        notes: optionalString('notes'),
+        paymentTermsDays: Number.isInteger(Number(data.paymentTermsDays)) ? Number(data.paymentTermsDays) : 30,
+        creditLimit: String(data.creditLimit ?? '0'),
+        isActive: true,
+      }];
+    } catch { return []; }
+  });
 const queuedCustomerPayments = (): QueuedCustomerPayment[] =>
   getOfflineQueue().flatMap((entry) => {
     if (entry.path !== '/sales/payments' || entry.method !== 'POST' || !entry.body) return [];
@@ -139,7 +174,8 @@ export function SalesIncomePage({
     [historyLoading, setHistoryLoading] = useState(false),
     [historyError, setHistoryError] = useState(''),
     [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null),
-    [invoiceActionsInvoice, setInvoiceActionsInvoice] = useState<Invoice | null>(null),
+    [voidingInvoice, setVoidingInvoice] = useState<Invoice | null>(null),
+    [voidReason, setVoidReason] = useState(''),
     [creditApprovalInvoice, setCreditApprovalInvoice] = useState<Invoice | null>(null),
     [creditApprovalReason, setCreditApprovalReason] = useState(''),
     [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -155,13 +191,18 @@ export function SalesIncomePage({
         view === 'invoices' ? salesApi.projects().catch(() => []) : Promise.resolve([]),
       ]);
       setSummary(s);
-      const customersWithQueuedTerms = applyQueuedCustomerTerms(c.data);
-      setCustomers(customersWithQueuedTerms.filter((customer) => customer.isActive));
+      const customersWithQueuedChanges = applyQueuedCustomerChanges(c.data);
+      const knownCustomerIds = new Set(customersWithQueuedChanges.map((customer) => customer.id));
+      const customerRecords = [
+        ...customersWithQueuedChanges,
+        ...queuedOfflineCustomers().filter((customer) => !knownCustomerIds.has(customer.id)),
+      ];
+      setCustomers(customerRecords.filter((customer) => customer.isActive));
       setInvoices(i);
       setProjects(projectOptions);
       if (view === 'customers')
         setRows(
-          customersWithQueuedTerms.filter(
+          customerRecords.filter(
             (x) => !search || x.displayName.toLowerCase().includes(search.toLowerCase()),
           ),
         );
@@ -216,6 +257,10 @@ export function SalesIncomePage({
     let refreshTimer: number | undefined;
     const refreshQueuedSends = () => {
       const next = queuedQuotationSendIds();
+      if (view === 'customers') {
+        window.clearTimeout(refreshTimer);
+        refreshTimer = window.setTimeout(() => void load(), 250);
+      }
       if (['invoices', 'payments', 'receivables'].includes(view)) {
         window.clearTimeout(refreshTimer);
         refreshTimer = window.setTimeout(() => void load(), 250);
@@ -322,6 +367,10 @@ export function SalesIncomePage({
       await run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer');
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to verify customer credit'); }
   };
+  const requestInvoiceVoid = (invoice: Invoice) => {
+    setVoidReason('');
+    setVoidingInvoice(invoice);
+  };
   const title: Record<View, string> = {
     customers: 'Customers',
     quotations: 'Quotations',
@@ -360,6 +409,8 @@ export function SalesIncomePage({
         (!ageingCustomerId || invoice.customerId === ageingCustomerId),
       )
     : rows;
+  const showActionsColumn = view !== 'receivables' &&
+    (canEdit || view === 'customers' || (view === 'invoices' && canApproveCredit));
   const action =
     view === 'customers'
       ? 'Add customer'
@@ -428,7 +479,7 @@ export function SalesIncomePage({
       {summary && (
         <StatsGrid
           stats={[
-            { label: 'Customers', value: String(summary.customers) },
+            { label: 'Customers', value: String(summary.customers + queuedOfflineCustomers().length) },
             { label: 'Open quotations', value: String(summary.openQuotations) },
             { label: summary.projectReceived === undefined ? 'Receipts (cached)' : 'General receipts', value: cash(summary.received), tone: 'positive' },
             { label: summary.projectReceived === undefined ? 'Project receipts (refresh online)' : 'Project receipts', value: summary.projectReceived === undefined ? '—' : cash(summary.projectReceived), tone: 'positive' },
@@ -514,6 +565,7 @@ export function SalesIncomePage({
                 )}
                 {canEdit && (
                   <footer className="quotation-card__actions">
+                    <RowActionsMenu title={`Quotation actions · ${quotation.number}`} label={`Actions for quotation ${quotation.number}`}>
                     {actions(
                       'quotations', quotation,
                       (operation, message) => {
@@ -543,6 +595,7 @@ export function SalesIncomePage({
                       canEdit,
                       queuedQuotationSends.has(quotation.id),
                     )}
+                    </RowActionsMenu>
                   </footer>
                 )}
               </article>
@@ -557,7 +610,7 @@ export function SalesIncomePage({
                   {columns(view).map((x) => (
                     <th key={x}>{x}</th>
                   ))}
-                  {(canEdit || view === 'customers' || (view === 'invoices' && canApproveCredit)) && <th>Actions</th>}
+                  {showActionsColumn && <th>Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -566,19 +619,21 @@ export function SalesIncomePage({
                     {values(view, r, view === 'receivables' ? overdueCountsByCustomer.get((r as Invoice).customerId) ?? 0 : 0).map((x, j) => (
                       <td key={j}>{x}</td>
                     ))}
-                    {(canEdit || view === 'customers' || (view === 'invoices' && canApproveCredit)) && (
+                    {showActionsColumn && (
                       <td>
                         <div className="inline-actions">
+                          <RowActionsMenu
+                            title={`${view === 'customers' ? 'Customer' : view === 'invoices' ? 'Invoice' : view === 'payments' ? 'Payment' : 'Credit note'} actions`}
+                            label={`Actions for ${String((r as { number?: string; displayName?: string; reference?: string }).number ?? (r as { displayName?: string }).displayName ?? (r as { reference?: string }).reference ?? 'record')}`}
+                          >
                           {actions(
                             view,
                             r,
                             (op, msg) => {
                               setError('');
                               setConfirmation({
-                                title: msg === 'Invoice voided' ? 'Void invoice?' : 'Confirm action',
-                                message: msg === 'Invoice voided'
-                                  ? 'This permanently marks the invoice as void and reverses its accounting entry. This cannot be undone.'
-                                  : 'Please confirm this workflow action. Related documents, balances, or statuses may be updated.',
+                                title: 'Confirm action',
+                                message: 'Please confirm this workflow action. Related documents, balances, or statuses may be updated.',
                                 confirmLabel: msg,
                                 onConfirm: () =>
                                   void run(op, msg).then((ok) => ok && setConfirmation(null)),
@@ -599,8 +654,10 @@ export function SalesIncomePage({
                             },
                             canEdit,
                             false,
-                            setInvoiceActionsInvoice,
+                            requestInvoiceSend,
+                            requestInvoiceVoid,
                           )}
+                          </RowActionsMenu>
                         </div>
                       </td>
                     )}
@@ -610,7 +667,7 @@ export function SalesIncomePage({
                   <tr>
                     <td
                       className="table-empty"
-                      colSpan={columns(view).length + (canEdit || view === 'customers' || (view === 'invoices' && canApproveCredit) ? 1 : 0)}
+                      colSpan={columns(view).length + (showActionsColumn ? 1 : 0)}
                     >
                       {view === 'receivables' ? 'No outstanding invoices match these filters.' : 'No records found.'}
                     </td>
@@ -663,40 +720,32 @@ export function SalesIncomePage({
         onClose={() => setConfirmation(null)}
       />
       <Modal
-        open={Boolean(invoiceActionsInvoice)}
-        title={invoiceActionsInvoice ? `Actions · ${invoiceActionsInvoice.number}` : 'Invoice actions'}
-        onClose={() => setInvoiceActionsInvoice(null)}
-      >
-        {invoiceActionsInvoice && (
-          <div className="invoice-actions-menu">
-            <button onClick={() => { setPreviewInvoice(invoiceActionsInvoice); setInvoiceActionsInvoice(null); }}>
-              <Eye size={17} /> Preview invoice
+        open={Boolean(voidingInvoice)}
+        title={voidingInvoice ? `Void invoice ${voidingInvoice.number}?` : 'Void invoice'}
+        subtitle="This permanently marks the invoice as void and reverses its accounting entry."
+        onClose={() => { if (!busy) setVoidingInvoice(null); }}
+        footer={(
+          <>
+            <button className="button button--secondary" disabled={busy} onClick={() => setVoidingInvoice(null)}>Cancel</button>
+            <button
+              className="button"
+              disabled={busy || !voidReason.trim()}
+              onClick={() => {
+                const invoice = voidingInvoice;
+                if (!invoice || !voidReason.trim()) return;
+                setVoidingInvoice(null);
+                void run(() => salesApi.voidInvoice(invoice.id, voidReason.trim()), 'Invoice voided');
+              }}
+            >
+              Void invoice
             </button>
-            <button onClick={() => { printInvoice(invoiceActionsInvoice); setInvoiceActionsInvoice(null); }}>
-              <Download size={17} /> Download invoice
-            </button>
-            {invoiceActionsInvoice.status !== 'VOID' && (
-              <button onClick={() => { const invoice = invoiceActionsInvoice; setInvoiceActionsInvoice(null); requestInvoiceSend(invoice); }}>
-                <Send size={17} /> Send invoice
-              </button>
-            )}
-            {canEdit && !['VOID', 'PAID'].includes(invoiceActionsInvoice.status) && Number(invoiceActionsInvoice.paidAmount) === 0 && Number(invoiceActionsInvoice.creditedAmount) === 0 && (
-              <button className="invoice-actions-menu__danger" onClick={() => {
-                const invoice = invoiceActionsInvoice;
-                setInvoiceActionsInvoice(null);
-                setError('');
-                setConfirmation({
-                  title: 'Void invoice?',
-                  message: 'This permanently marks the invoice as void and reverses its accounting entry. This cannot be undone.',
-                  confirmLabel: 'Void invoice',
-                  onConfirm: () => void run(() => salesApi.voidInvoice(invoice.id, 'Voided due to an invoice mistake'), 'Invoice voided').then((ok) => ok && setConfirmation(null)),
-                });
-              }}>
-                Void invoice
-              </button>
-            )}
-          </div>
+          </>
         )}
+      >
+        <label>
+          Reason for voiding
+          <textarea value={voidReason} maxLength={500} rows={3} required onChange={(event) => setVoidReason(event.target.value)} />
+        </label>
       </Modal>
       <InvoicePreview
         key={previewInvoice?.id || 'closed'}
@@ -760,7 +809,7 @@ function values(v: View, r: Row, customerOverdueCount = 0): string[] {
       x.paymentTermsDays === 0 ? 'Due on receipt' : `Net ${x.paymentTermsDays ?? 30}`,
       Number(x.creditLimit ?? 0) > 0 ? cash(String(x.creditLimit)) : 'Cash-only (₦0)',
       x.billingAddress || '—',
-      x.isActive ? 'Active' : 'Archived',
+      x.id.startsWith('offline:') ? 'Pending sync' : x.isActive ? 'Active' : 'Archived',
     ];
   }
   if (v === 'quotations') {
@@ -826,22 +875,24 @@ function actions(
   history: (customer: Customer) => void,
   canEdit: boolean,
   sendQueued = false,
-  openInvoiceActions?: (invoice: Invoice) => void,
+  sendInvoice?: (invoice: Invoice) => void,
+  requestInvoiceVoid?: (invoice: Invoice) => void,
 ) {
   if (v === 'invoices') {
     const invoice = r as Invoice;
     return (
-      <button
-        className="invoice-actions-trigger"
-        type="button"
-        aria-label={`Actions for invoice ${invoice.number}`}
-        onClick={() => openInvoiceActions ? openInvoiceActions(invoice) : preview(invoice)}
-      >
-        <Ellipsis size={19} aria-hidden="true" />
-      </button>
+      <>
+        <button onClick={() => preview(invoice)}><Eye size={15} /> Preview</button>
+        <button onClick={() => printInvoice(invoice)}><Download size={15} /> Download</button>
+        {invoice.status !== 'VOID' && <button disabled={isWorkingOffline() || invoice.id.startsWith('offline:')} title={isWorkingOffline() || invoice.id.startsWith('offline:') ? 'Sync the invoice online before sending it.' : undefined} onClick={() => sendInvoice ? sendInvoice(invoice) : run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer')}><Send size={15} /> Send</button>}
+        {canEdit && !invoice.id.startsWith('offline:') && !isWorkingOffline() && !['VOID', 'PAID'].includes(invoice.status) && Number(invoice.paidAmount) === 0 && Number(invoice.creditedAmount) === 0 && (
+          <button onClick={() => requestInvoiceVoid ? requestInvoiceVoid(invoice) : run(() => salesApi.voidInvoice(invoice.id, 'Voided due to an invoice mistake'), 'Invoice voided')}>Void</button>
+        )}
+      </>
     );
   }
-  if (v === 'customers')
+  if (v === 'customers') {
+    if (r.id.startsWith('offline:')) return <span className="payment-pending-label">Pending sync</span>;
     return (
       <>
         <button onClick={() => history(r as Customer)}>
@@ -864,6 +915,7 @@ function actions(
         )}
       </>
     );
+  }
   if (v === 'quotations') {
     const x = r as Quotation;
     return (

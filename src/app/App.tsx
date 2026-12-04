@@ -57,6 +57,7 @@ import { CommercePage } from '@/pages/CommercePage';
 import type { CommerceView } from '@/services/commerce';
 import {
   activateOfflineMode,
+  deactivateOfflineMode,
   getOfflineQueue,
   isOfflineEnabledForCurrentAccount,
   isWorkingOffline,
@@ -109,6 +110,7 @@ export function App() {
   const [offlineMode, setOfflineMode] = useState(() => isWorkingOffline());
   const [syncing, setSyncing] = useState(false);
   const syncInProgress = useRef(false);
+  const connectionPromptInProgress = useRef(false);
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installDialogOpen, setInstallDialogOpen] = useState(false);
   const [syncMessage, setSyncMessage] = useState(() => {
@@ -127,16 +129,32 @@ export function App() {
   const [onboardingComplete, setOnboardingComplete] = useState(
     () => localStorage.getItem('cephas:onboarding-complete') === 'true',
   );
-  const requestCloudSync = async () => {
-    if (!navigator.onLine || syncInProgress.current) return;
-    if (
-      !(await appDialog(
-        'Back up and sync',
-        'Send queued changes to your cloud workspace and refresh the saved offline copy? You can keep working locally by cancelling.',
-        { confirmLabel: 'Back up and sync', cancelLabel: 'Keep working locally' },
-      ))
-    )
+  const requestCloudSync = async (connectionRestored = false) => {
+    if (!navigator.onLine || syncInProgress.current || connectionPromptInProgress.current) return;
+    connectionPromptInProgress.current = true;
+    let confirmed: boolean;
+    try {
+      confirmed = await appDialog(
+        connectionRestored ? 'Internet connection detected' : 'Back up and sync',
+        connectionRestored
+          ? 'Continue online? Choosing yes will sync your saved offline changes and refresh the offline workspace. Choose no to keep working offline. If the connection drops, offline mode will resume.'
+          : 'Send queued changes to your cloud workspace and refresh the saved offline copy? You can keep working locally by cancelling.',
+        connectionRestored
+          ? { confirmLabel: 'Continue online', cancelLabel: 'Stay offline' }
+          : { confirmLabel: 'Back up and sync', cancelLabel: 'Keep working locally' },
+      );
+    } finally {
+      connectionPromptInProgress.current = false;
+    }
+    if (!confirmed) return;
+    if (!navigator.onLine) {
+      activateOfflineMode();
+      setSyncMessage('The connection was lost. You can keep working offline and retry when it returns.');
       return;
+    }
+    // Let the user work online even when a queued change needs manual correction.
+    // Failed queue entries remain stored and visible for a later retry.
+    deactivateOfflineMode();
     syncInProgress.current = true;
     setSyncing(true);
     try {
@@ -145,7 +163,7 @@ export function App() {
       await refreshOfflineWorkspace();
       setSyncMessage('Your approved changes are backed up and your workspace is up to date.');
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 0) activateOfflineMode();
+      if (!navigator.onLine || (caught instanceof ApiError && caught.status === 0)) activateOfflineMode();
       setSyncMessage(
         caught instanceof Error
           ? `Sync paused: ${caught.message}`
@@ -194,8 +212,14 @@ export function App() {
         localStorage.getItem('cephas:offline-active') === 'true' ||
         getOfflineQueue().length ||
         getQueuedPosSales().length
-      )
-        void requestCloudSync();
+      ) {
+        activateOfflineMode();
+        void requestCloudSync(true);
+      }
+    };
+    const onOffline = () => {
+      refreshCount();
+      if (isOfflineEnabledForCurrentAccount()) activateOfflineMode();
     };
     const onInstall = (event: Event) => {
       event.preventDefault();
@@ -204,11 +228,13 @@ export function App() {
     };
     window.addEventListener('cephas:sync-state', refreshCount);
     window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     window.addEventListener('beforeinstallprompt', onInstall);
     if (navigator.onLine && localStorage.getItem('cephas:offline-active') === 'true') onOnline();
     return () => {
       window.removeEventListener('cephas:sync-state', refreshCount);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onInstall);
     };
   }, []);

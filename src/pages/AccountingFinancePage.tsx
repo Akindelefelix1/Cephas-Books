@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { RowActionsMenu } from '@/components/ui/RowActionsMenu';
 import { ConfirmModal, type Confirmation } from '@/components/ui/ConfirmModal';
 import { StatsGrid } from '@/components/ui/StatsGrid';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -317,7 +318,7 @@ function Table({
               ))}
               {((canEdit || canApprove) || view === 'assets') && !['general-ledger', 'trial-balance'].includes(view) && (
                 <td>
-                  <div className="inline-actions">{actions(view, r, canEdit, canApprove, ask, onAssetSchedule)}</div>
+                  <div className="inline-actions"><RowActionsMenu title="Record actions" label="Open record actions">{actions(view, r, canEdit, canApprove, ask, onAssetSchedule)}</RowActionsMenu></div>
                 </td>
               )}
             </tr>
