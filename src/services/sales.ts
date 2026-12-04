@@ -161,6 +161,8 @@ export const salesApi = {
     authorizedRequest<Invoice>('/invoices', { method: 'POST', body: JSON.stringify(data) }),
   sendInvoice: (id: string, approval?: { creditLimitOverride?: boolean; creditLimitOverrideReason?: string }) =>
     authorizedRequest<{ sent: true }>(`/invoices/${id}/send`, { method: 'POST', body: JSON.stringify(approval ?? {}) }),
+  voidInvoice: (id: string, reason: string) =>
+    authorizedRequest<{ voided: true }>(`/invoices/${id}/void`, { method: 'POST', body: JSON.stringify({ reason }) }),
   quotations: (filters: Record<string, string>) =>
     authorizedRequest<Quotation[]>(`/sales/quotations?${q(filters)}`),
   nextQuotationNumber: () => authorizedRequest<{ number: string }>('/sales/quotations/next-number'),

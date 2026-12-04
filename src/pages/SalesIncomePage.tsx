@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Download, Eye, Filter, History, LoaderCircle, MapPin, Plus, Send, Trash2 } from 'lucide-react';
+import { ChevronDown, Download, Eye, Filter, History, LoaderCircle, MapPin, Plus, Send, Trash2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { ConfirmModal, type Confirmation } from '@/components/ui/ConfirmModal';
 import { StatsGrid } from '@/components/ui/StatsGrid';
@@ -574,9 +574,10 @@ export function SalesIncomePage({
                             (op, msg) => {
                               setError('');
                               setConfirmation({
-                                title: 'Confirm action',
-                                message:
-                                  'Please confirm this workflow action. Related documents, balances, or statuses may be updated.',
+                                title: msg === 'Invoice voided' ? 'Void invoice?' : 'Confirm action',
+                                message: msg === 'Invoice voided'
+                                  ? 'This permanently marks the invoice as void and reverses its accounting entry. This cannot be undone.'
+                                  : 'Please confirm this workflow action. Related documents, balances, or statuses may be updated.',
                                 confirmLabel: msg,
                                 onConfirm: () =>
                                   void run(op, msg).then((ok) => ok && setConfirmation(null)),
@@ -800,11 +801,16 @@ function actions(
         <button onClick={() => printInvoice(invoice)}>
           <Download size={15} /> Download
         </button>
-        <button
+        {invoice.status !== 'VOID' && <button
           onClick={() => sendInvoice ? sendInvoice(invoice) : run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer')}
         >
           <Send size={15} /> Send
-        </button>
+        </button>}
+        {canEdit && !['VOID', 'PAID'].includes(invoice.status) && Number(invoice.paidAmount) === 0 && Number(invoice.creditedAmount) === 0 && (
+          <button onClick={() => run(() => salesApi.voidInvoice(invoice.id, 'Voided by user due to an invoice mistake'), 'Invoice voided')}>
+            Void
+          </button>
+        )}
       </>
     );
   }
@@ -1488,6 +1494,9 @@ function CreateModal({
   const [shippingPreview, setShippingPreview] = useState('0');
   const [paymentInvoiceId, setPaymentInvoiceId] = useState('');
   const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [paymentInvoiceDropdownOpen, setPaymentInvoiceDropdownOpen] = useState(false);
+  const [paymentInvoiceValidationError, setPaymentInvoiceValidationError] = useState('');
+  const paymentInvoiceSearchRef = useRef<HTMLInputElement>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [creditFacility, setCreditFacility] = useState<'CASH_ONLY' | 'CREDIT'>(
     Number(selected?.creditLimit ?? 0) > 0 ? 'CREDIT' : 'CASH_ONLY',
@@ -1503,6 +1512,8 @@ function CreateModal({
     setLineItems([{ name: '', description: '', quantity: '', unitPrice: '', taxRateId: '', taxRateVersion: '', taxRate: '0', taxName: 'No tax' }]);
     setPaymentInvoiceId('');
     setInvoiceSearch('');
+    setPaymentInvoiceDropdownOpen(false);
+    setPaymentInvoiceValidationError('');
     setPaymentAmount('');
     setInvoiceIssueDate(todayDateInput());
     taxDefaultsLoaded.current = false;
@@ -1512,6 +1523,9 @@ function CreateModal({
     setShippingPreview('0');
     setCreditFacility(Number(selected?.creditLimit ?? 0) > 0 ? 'CREDIT' : 'CASH_ONLY');
   }, [open, view, selected?.id]);
+  useEffect(() => {
+    if (paymentInvoiceDropdownOpen) paymentInvoiceSearchRef.current?.focus();
+  }, [paymentInvoiceDropdownOpen]);
   useEffect(() => setCustomerSelect(customerPresetId), [customerPresetId, open]);
   useEffect(() => {
     if (!open || !document) return;
@@ -1741,6 +1755,11 @@ function CreateModal({
         className="form-grid"
         onSubmit={(e: FormEvent<HTMLFormElement>) => {
           e.preventDefault();
+          if (paymentForm && !paymentInvoiceId) {
+            setPaymentInvoiceValidationError('Choose an invoice from the dropdown.');
+            setPaymentInvoiceDropdownOpen(true);
+            return;
+          }
           const f = new FormData(e.currentTarget),
             get = (n: string) => String(f.get(n) || '');
           const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
@@ -1932,18 +1951,91 @@ function CreateModal({
             <label className="full">
               {document ? 'Customer Name' : 'Invoice Number'}
               {paymentForm && (
-                <input
-                  className="payment-invoice-search"
-                  type="search"
-                  aria-label="Search invoices by number or customer"
-                  placeholder="Search invoice number or customer"
-                  value={invoiceSearch}
-                  onChange={(event) => setInvoiceSearch(event.target.value)}
-                />
+                <div
+                  className="payment-invoice-picker"
+                  onBlur={(event) => {
+                    const nextTarget = event.relatedTarget;
+                    if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget))
+                      setPaymentInvoiceDropdownOpen(false);
+                  }}
+                >
+                  <button
+                    className={`payment-invoice-picker__trigger ${paymentInvoiceValidationError ? 'has-error' : ''}`}
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={paymentInvoiceDropdownOpen}
+                    onClick={() => {
+                      setPaymentInvoiceDropdownOpen((current) => !current);
+                      setInvoiceSearch('');
+                    }}
+                  >
+                    <span>
+                      {selectedPaymentInvoice
+                        ? `${selectedPaymentInvoice.number} — ${selectedPaymentInvoice.customer.displayName}`
+                        : 'Select an invoice number'}
+                    </span>
+                    <ChevronDown size={17} aria-hidden="true" />
+                  </button>
+                  {paymentInvoiceDropdownOpen && (
+                    <div className="payment-invoice-picker__dropdown">
+                      <input
+                        ref={paymentInvoiceSearchRef}
+                        className="payment-invoice-search"
+                        type="search"
+                        aria-label="Search invoices by number or customer"
+                        placeholder="Search invoice number or customer"
+                        value={invoiceSearch}
+                        onChange={(event) => setInvoiceSearch(event.target.value)}
+                      />
+                      <div className="payment-invoice-picker__options" role="listbox" aria-label="Invoices">
+                        {matchingPaymentInvoices.map((invoice) => {
+                          const payable = payableInvoices.some((item) => item.id === invoice.id);
+                          const queued = pendingPayments
+                            .filter((payment) => payment.invoiceId === invoice.id)
+                            .reduce((sum, payment) => sum + payment.amount, 0);
+                          const outstanding = Math.max(
+                            0,
+                            Number(invoice.total) - Number(invoice.paidAmount) - Number(invoice.creditedAmount) - queued,
+                          );
+                          const unavailableReason = ['DRAFT', 'VOID'].includes(invoice.status)
+                            ? invoiceStatusLabel(invoice).replaceAll('_', ' ').toLowerCase()
+                            : 'No balance due';
+                          return (
+                            <button
+                              key={invoice.id}
+                              type="button"
+                              role="option"
+                              aria-selected={paymentInvoiceId === invoice.id}
+                              disabled={!payable}
+                              onMouseDown={(event) => event.preventDefault()}
+                              onClick={() => {
+                                setPaymentInvoiceId(invoice.id);
+                                setPaymentAmount('');
+                                setInvoiceSearch('');
+                                setPaymentInvoiceValidationError('');
+                                setPaymentInvoiceDropdownOpen(false);
+                              }}
+                            >
+                              <span>{invoice.number} — {invoice.customer.displayName}</span>
+                              <small>{payable ? `${cash(String(outstanding), invoice.currency)} due` : unavailableReason}</small>
+                            </button>
+                          );
+                        })}
+                        {!matchingPaymentInvoices.length && (
+                          <p>{invoices.length ? 'No invoices match this search.' : 'There are no invoices available.'}</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {paymentInvoiceValidationError && (
+                    <small className="field-hint is-error" role="alert">{paymentInvoiceValidationError}</small>
+                  )}
+                </div>
               )}
               <select
                 name={document ? 'customerId' : 'invoiceId'}
-                required
+                required={!paymentForm}
+                hidden={paymentForm}
                 value={document ? customerSelect : paymentForm ? paymentInvoiceId : undefined}
                 defaultValue={document || paymentForm ? undefined : ''}
                 onChange={(event) => {
