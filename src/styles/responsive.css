@@ -2023,3 +2023,19 @@
   .workflow-records-panel .data-table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .workflow-records-panel .data-table { min-width: 650px; }
 }
+
+/* Keep modal actions above bottom navigation and browser safe areas on touch screens. */
+@media (max-width: 1100px) {
+  .modal-backdrop {
+    padding-bottom: 24px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  }
+  .modal {
+    max-height: calc(100dvh - 24px);
+    max-height: min(92dvh, calc(100dvh - max(24px, env(safe-area-inset-bottom, 0px))));
+  }
+  .modal__footer {
+    padding-bottom: 20px;
+    padding-bottom: max(20px, calc(12px + env(safe-area-inset-bottom, 0px)));
+  }
+}

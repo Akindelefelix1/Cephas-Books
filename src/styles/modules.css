@@ -253,6 +253,7 @@
   width: min(100%, 900px);
 }
 .modal__header {
+  flex: 0 0 auto;
   padding: 20px 22px;
   border-bottom: 1px solid #e9ecf1;
   display: flex;
@@ -268,10 +269,13 @@
   margin: 0;
 }
 .modal__body {
+  min-height: 0;
+  flex: 1 1 auto;
   padding: 4px 22px 24px;
   overflow: auto;
 }
 .modal__footer {
+  flex: 0 0 auto;
   padding: 14px 22px;
   border-top: 1px solid #e9ecf1;
   display: flex;
