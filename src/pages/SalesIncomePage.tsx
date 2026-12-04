@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronDown, Download, Eye, Filter, History, LoaderCircle, MapPin, Plus, Send, Trash2 } from 'lucide-react';
+import { ChevronDown, Download, Ellipsis, Eye, Filter, History, LoaderCircle, MapPin, Plus, Send, Trash2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { ConfirmModal, type Confirmation } from '@/components/ui/ConfirmModal';
 import { StatsGrid } from '@/components/ui/StatsGrid';
@@ -139,6 +139,7 @@ export function SalesIncomePage({
     [historyLoading, setHistoryLoading] = useState(false),
     [historyError, setHistoryError] = useState(''),
     [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null),
+    [invoiceActionsInvoice, setInvoiceActionsInvoice] = useState<Invoice | null>(null),
     [creditApprovalInvoice, setCreditApprovalInvoice] = useState<Invoice | null>(null),
     [creditApprovalReason, setCreditApprovalReason] = useState(''),
     [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -598,7 +599,7 @@ export function SalesIncomePage({
                             },
                             canEdit,
                             false,
-                            requestInvoiceSend,
+                            setInvoiceActionsInvoice,
                           )}
                         </div>
                       </td>
@@ -661,6 +662,42 @@ export function SalesIncomePage({
         error={error}
         onClose={() => setConfirmation(null)}
       />
+      <Modal
+        open={Boolean(invoiceActionsInvoice)}
+        title={invoiceActionsInvoice ? `Actions · ${invoiceActionsInvoice.number}` : 'Invoice actions'}
+        onClose={() => setInvoiceActionsInvoice(null)}
+      >
+        {invoiceActionsInvoice && (
+          <div className="invoice-actions-menu">
+            <button onClick={() => { setPreviewInvoice(invoiceActionsInvoice); setInvoiceActionsInvoice(null); }}>
+              <Eye size={17} /> Preview invoice
+            </button>
+            <button onClick={() => { printInvoice(invoiceActionsInvoice); setInvoiceActionsInvoice(null); }}>
+              <Download size={17} /> Download invoice
+            </button>
+            {invoiceActionsInvoice.status !== 'VOID' && (
+              <button onClick={() => { const invoice = invoiceActionsInvoice; setInvoiceActionsInvoice(null); requestInvoiceSend(invoice); }}>
+                <Send size={17} /> Send invoice
+              </button>
+            )}
+            {canEdit && !['VOID', 'PAID'].includes(invoiceActionsInvoice.status) && Number(invoiceActionsInvoice.paidAmount) === 0 && Number(invoiceActionsInvoice.creditedAmount) === 0 && (
+              <button className="invoice-actions-menu__danger" onClick={() => {
+                const invoice = invoiceActionsInvoice;
+                setInvoiceActionsInvoice(null);
+                setError('');
+                setConfirmation({
+                  title: 'Void invoice?',
+                  message: 'This permanently marks the invoice as void and reverses its accounting entry. This cannot be undone.',
+                  confirmLabel: 'Void invoice',
+                  onConfirm: () => void run(() => salesApi.voidInvoice(invoice.id, 'Voided due to an invoice mistake'), 'Invoice voided').then((ok) => ok && setConfirmation(null)),
+                });
+              }}>
+                Void invoice
+              </button>
+            )}
+          </div>
+        )}
+      </Modal>
       <InvoicePreview
         key={previewInvoice?.id || 'closed'}
         invoice={previewInvoice}
@@ -789,29 +826,19 @@ function actions(
   history: (customer: Customer) => void,
   canEdit: boolean,
   sendQueued = false,
-  sendInvoice?: (invoice: Invoice) => void,
+  openInvoiceActions?: (invoice: Invoice) => void,
 ) {
   if (v === 'invoices') {
     const invoice = r as Invoice;
     return (
-      <>
-        <button onClick={() => preview(invoice)}>
-          <Eye size={15} /> Preview
-        </button>
-        <button onClick={() => printInvoice(invoice)}>
-          <Download size={15} /> Download
-        </button>
-        {invoice.status !== 'VOID' && <button
-          onClick={() => sendInvoice ? sendInvoice(invoice) : run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer')}
-        >
-          <Send size={15} /> Send
-        </button>}
-        {canEdit && !['VOID', 'PAID'].includes(invoice.status) && Number(invoice.paidAmount) === 0 && Number(invoice.creditedAmount) === 0 && (
-          <button onClick={() => run(() => salesApi.voidInvoice(invoice.id, 'Voided by user due to an invoice mistake'), 'Invoice voided')}>
-            Void
-          </button>
-        )}
-      </>
+      <button
+        className="invoice-actions-trigger"
+        type="button"
+        aria-label={`Actions for invoice ${invoice.number}`}
+        onClick={() => openInvoiceActions ? openInvoiceActions(invoice) : preview(invoice)}
+      >
+        <Ellipsis size={19} aria-hidden="true" />
+      </button>
     );
   }
   if (v === 'customers')

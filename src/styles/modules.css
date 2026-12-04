@@ -3520,6 +3520,50 @@
   font-weight: 700;
   padding: 7px 9px;
 }
+.inline-actions .invoice-actions-trigger {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  border-radius: 9px;
+  color: #46536a;
+}
+.inline-actions .invoice-actions-trigger:hover,
+.inline-actions .invoice-actions-trigger:focus-visible {
+  background: #f1f5ff;
+  color: #1736c8;
+}
+.invoice-actions-menu {
+  display: grid;
+  gap: 8px;
+  min-width: min(320px, 72vw);
+}
+.invoice-actions-menu button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #dfe5ef;
+  border-radius: 9px;
+  background: #fff;
+  color: #172033;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.invoice-actions-menu button:hover,
+.invoice-actions-menu button:focus-visible {
+  border-color: #aebff5;
+  background: #f5f7ff;
+  outline: none;
+}
+.invoice-actions-menu .invoice-actions-menu__danger {
+  color: #b42318;
+}
 .spin {
   animation: banking-spin 1s linear infinite;
 }
