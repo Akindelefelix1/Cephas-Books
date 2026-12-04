@@ -1652,10 +1652,17 @@ function CreateModal({
     return !['DRAFT', 'VOID'].includes(invoice.status) &&
       Number(invoice.total) - Number(invoice.paidAmount) - Number(invoice.creditedAmount) - queued > 0;
   });
-  const visiblePaymentInvoices = payableInvoices.filter((invoice) => {
-    const term = invoiceSearch.trim().toLowerCase();
-    return invoice.id === paymentInvoiceId || !term || `${invoice.number} ${invoice.customer.displayName} ${invoice.customer.companyName ?? ''} ${invoice.customer.email ?? ''}`.toLowerCase().includes(term);
-  });
+  const invoiceSearchTerm = invoiceSearch.trim().toLowerCase();
+  const matchingPaymentInvoices = invoices.filter((invoice) =>
+    !invoiceSearchTerm ||
+    invoice.id === paymentInvoiceId ||
+    `${invoice.number} ${invoice.customer.displayName} ${invoice.customer.companyName ?? ''} ${invoice.customer.email ?? ''}`
+      .toLowerCase()
+      .includes(invoiceSearchTerm),
+  );
+  const visiblePaymentInvoices = matchingPaymentInvoices.filter((invoice) =>
+    payableInvoices.some((payable) => payable.id === invoice.id),
+  );
   const selectedPaymentInvoice = payableInvoices.find((invoice) => invoice.id === paymentInvoiceId);
   const queuedForSelectedInvoice = selectedPaymentInvoice
     ? pendingPayments.filter((payment) => payment.invoiceId === selectedPaymentInvoice.id).reduce((sum, payment) => sum + payment.amount, 0)
@@ -1954,16 +1961,28 @@ function CreateModal({
                 <option value="" disabled>
                   {document ? 'Select a customer name' : 'Select an invoice number'}
                 </option>
-                {(document ? customers : paymentForm ? visiblePaymentInvoices : invoices).map((x) => (
-                  <option key={x.id} value={x.id}>
+                {(document ? customers : paymentForm ? matchingPaymentInvoices : invoices).map((x) => (
+                  <option
+                    key={x.id}
+                    value={x.id}
+                    disabled={paymentForm && !payableInvoices.some((invoice) => invoice.id === x.id)}
+                  >
                     {'displayName' in x ? x.displayName : `${x.number} — ${x.customer.displayName}`}
                   </option>
                 ))}
               </select>
               {paymentForm && (
                 <>
-                  {!payableInvoices.length && <small className="field-hint">There are no outstanding invoices available for payment.</small>}
-                  {!!payableInvoices.length && !visiblePaymentInvoices.length && <small className="field-hint">No outstanding invoices match this search.</small>}
+                  {!invoices.length && <small className="field-hint">There are no invoices available.</small>}
+                  {!!invoices.length && !payableInvoices.length && !invoiceSearchTerm && (
+                    <small className="field-hint">No invoices currently have a balance due. Matching invoices appear as unavailable.</small>
+                  )}
+                  {!!invoiceSearchTerm && !matchingPaymentInvoices.length && (
+                    <small className="field-hint">No invoices match this search.</small>
+                  )}
+                  {!!invoiceSearchTerm && !!matchingPaymentInvoices.length && !visiblePaymentInvoices.length && (
+                    <small className="field-hint">Matching invoices have no balance due and cannot receive another payment.</small>
+                  )}
                 </>
               )}
               {view === 'invoices' && customers.length === 0 && (
