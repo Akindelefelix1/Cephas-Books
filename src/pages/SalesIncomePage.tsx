@@ -16,7 +16,6 @@ import {
 } from '@/services/sales';
 import { confirmAction, downloadText } from '@/utils/actions';
 import { getDefaultCurrency } from '@/utils/currency';
-import { getAuthUserId } from '@/services/auth';
 import { getOfflineQueue, isWorkingOffline } from '@/services/offline';
 import { PaymentTermsField } from '@/components/ui/PaymentTermsField';
 import { InvoicePaymentTermsField } from '@/components/ui/InvoicePaymentTermsField';
@@ -178,8 +177,6 @@ export function SalesIncomePage({
     [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null),
     [voidingInvoice, setVoidingInvoice] = useState<Invoice | null>(null),
     [voidReason, setVoidReason] = useState(''),
-    [creditApprovalInvoice, setCreditApprovalInvoice] = useState<Invoice | null>(null),
-    [creditApprovalReason, setCreditApprovalReason] = useState(''),
     [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const adjustCustomerCredit = (customer: Customer) => { setHistoryCustomer(null); setSelected(customer); setModal(true); };
   const load = useCallback(async () => {
@@ -325,6 +322,8 @@ export function SalesIncomePage({
     return () => window.removeEventListener('cephas:sync-state', refresh);
   }, [historyCustomer]);
   const run = async (fn: () => Promise<unknown>, message: string) => {
+    const showInvoiceSendProgress = view === 'invoices' && message.toLowerCase().includes('emailed');
+    const startedAt = Date.now();
     setBusy(true);
     setActivity(message.includes('emailed') ? 'Sending invoice and statement…'
       : message.toLowerCase().includes('void') ? 'Voiding record…'
@@ -332,6 +331,9 @@ export function SalesIncomePage({
       : `Processing ${title[view].toLowerCase()} action…`);
     setError('');
     try {
+      // Let the pending state paint before starting the request, including quick failures.
+      if (showInvoiceSendProgress)
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
       const result = await fn();
       setModal(false);
       setSelected(null);
@@ -358,32 +360,17 @@ export function SalesIncomePage({
         : message);
       return false;
     } finally {
+      if (showInvoiceSendProgress) {
+        const remainingVisibleTime = 650 - (Date.now() - startedAt);
+        if (remainingVisibleTime > 0)
+          await new Promise<void>((resolve) => window.setTimeout(resolve, remainingVisibleTime));
+      }
       setBusy(false);
       setActivity('');
     }
   };
   const requestInvoiceSend = async (invoice: Invoice) => {
-    if (invoice.status !== 'DRAFT') {
-      await run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer');
-      return;
-    }
-    try {
-      setActivity('Checking customer credit…');
-      const status = await salesApi.customerCreditStatus(invoice.customerId);
-      const balance = Math.max(0, Number(invoice.total) - Number(invoice.paidAmount) - Number(invoice.creditedAmount));
-      if (Number(status.outstandingBalance) + balance > Number(status.creditLimit)) {
-        if (!canApproveCredit) { setError('This invoice exceeds the customer credit limit and requires an authorized approver.'); return; }
-        const currentUserId = getAuthUserId();
-        if (currentUserId && invoice.createdById === currentUserId) {
-          setError('This invoice exceeds the customer credit limit. A different authorized approver must send it because you created it.');
-          return;
-        }
-        setCreditApprovalReason(''); setCreditApprovalInvoice(invoice); return;
-      }
-      setActivity('');
-      await run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer');
-    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to verify customer credit'); }
-    finally { setActivity(''); }
+    await run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer');
   };
   const requestInvoiceVoid = (invoice: Invoice) => {
     setVoidReason('');
@@ -455,7 +442,7 @@ export function SalesIncomePage({
   return (
     <>
       {activity && (
-        <div className="sales-activity" role="status" aria-live="polite">
+        <div className="sales-activity" role="status" aria-live="assertive" aria-busy="true">
           <LoaderCircle className="sales-activity__spinner" size={18} aria-hidden="true" />
           <span>{activity}</span>
         </div>
@@ -709,7 +696,6 @@ export function SalesIncomePage({
         selected={selected}
         customerPresetId={customerPresetId}
         customers={customers}
-        canApproveCredit={canApproveCredit}
         canCreateCreditLimit={canCreateCreditLimit}
         canAdjustCreditLimit={canAdjustCreditLimit}
         projects={projects}
@@ -777,10 +763,6 @@ export function SalesIncomePage({
         onClose={() => setPreviewInvoice(null)}
         onSend={requestInvoiceSend}
       />
-      <Modal open={Boolean(creditApprovalInvoice)} title="Approve credit limit exception" onClose={() => { if (!busy) setCreditApprovalInvoice(null); }} footer={<><button className="button button--secondary" onClick={() => setCreditApprovalInvoice(null)}>Cancel</button><button className="button" disabled={busy || !creditApprovalReason.trim()} onClick={() => { const invoice = creditApprovalInvoice; if (!invoice) return; setCreditApprovalInvoice(null); void run(() => salesApi.sendInvoice(invoice.id, { creditLimitOverride: true, creditLimitOverrideReason: creditApprovalReason.trim() }), 'Invoice and statement emailed to customer'); }}>Approve and send</button></>}>
-        <p>{creditApprovalInvoice ? `${creditApprovalInvoice.number} will exceed ${creditApprovalInvoice.customer.displayName}’s approved credit limit. Record a reason for this exception.` : ''}</p>
-        <label>Approval reason<textarea maxLength={1000} rows={3} value={creditApprovalReason} onChange={(event) => setCreditApprovalReason(event.target.value)} /></label>
-      </Modal>
       <CustomerHistoryModal
         key={historyCustomer?.id || 'closed'}
         customer={historyCustomer}
@@ -1553,7 +1535,6 @@ function CreateModal({
   customerPresetId,
   projects,
   customers,
-  canApproveCredit,
   canCreateCreditLimit,
   canAdjustCreditLimit,
   invoices,
@@ -1568,7 +1549,6 @@ function CreateModal({
   customerPresetId: string;
   projects: Array<{ id: string; code: string; name: string }>;
   customers: Customer[];
-  canApproveCredit: boolean;
   canCreateCreditLimit: boolean;
   canAdjustCreditLimit: boolean;
   invoices: Invoice[];
@@ -1606,9 +1586,15 @@ function CreateModal({
   );
   const [creditStatus, setCreditStatus] = useState<Awaited<ReturnType<typeof salesApi.customerCreditStatus>> | null>(null);
   const [creditStatusError, setCreditStatusError] = useState('');
-  const [approveCredit, setApproveCredit] = useState(false);
-  const [approvalReason, setApprovalReason] = useState('');
   const [creditCheckMessage, setCreditCheckMessage] = useState('');
+  const saveErrorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!open || (!error && !creditCheckMessage)) return;
+    window.requestAnimationFrame(() => {
+      saveErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      saveErrorRef.current?.focus({ preventScroll: true });
+    });
+  }, [open, error, creditCheckMessage]);
   const [invoiceNumber, setInvoiceNumber] = useState('Generating…');
   useEffect(() => {
     if (!open) return;
@@ -1708,7 +1694,7 @@ function CreateModal({
     };
   });
   useEffect(() => {
-    setCreditStatus(null); setCreditStatusError(''); setApproveCredit(false); setApprovalReason('');
+    setCreditStatus(null); setCreditStatusError('');
     if (!open || view !== 'invoices' || !customerSelect) return;
     let active = true;
     void salesApi.customerCreditStatus(customerSelect).then((status) => { if (active) setCreditStatus(status); })
@@ -1807,7 +1793,13 @@ function CreateModal({
       }
       footer={
         <>
-          <button className="button button--secondary" onClick={close}>
+          {busy && view === 'invoices' && (
+            <span className="invoice-send-progress" role="status" aria-live="polite">
+              <LoaderCircle className="invoice-send-spinner" size={17} aria-hidden="true" />
+              Sending invoice and statement…
+            </span>
+          )}
+          <button className="button button--secondary" disabled={busy} onClick={close}>
             Cancel
           </button>
           {view === 'quotations' || view === 'invoices' ? (
@@ -1867,10 +1859,6 @@ function CreateModal({
             get = (n: string) => String(f.get(n) || '');
           const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
           const intent = submitter?.value === 'send' ? 'send' : 'draft';
-          if (view === 'invoices' && intent === 'send' && isWorkingOffline()) {
-            setCreditCheckMessage('Sending an invoice requires an online credit limit check. Save it as a draft and send after reconnecting.');
-            return;
-          }
           const selectedTaxedProduct = selectedProductIds.some((id) =>
             invoiceProducts.some((product) => product.id === id && Boolean(product.taxRateId)),
           );
@@ -1880,14 +1868,6 @@ function CreateModal({
           }
           if (document && productTaxMessage) {
             setCreditCheckMessage(productTaxMessage);
-            return;
-          }
-          if (view === 'invoices' && intent === 'send' && creditStatus &&
-            Number(creditStatus.outstandingBalance) + quotationTotal + Number(get('shippingAmount') || 0) > Number(creditStatus.creditLimit) &&
-            (!canApproveCredit || !approveCredit || !approvalReason.trim())) {
-            setCreditCheckMessage(canApproveCredit
-              ? 'This invoice exceeds the credit limit. Approve the exception and enter a reason to send it.'
-              : 'This invoice exceeds the customer credit limit and requires an authorized approver.');
             return;
           }
           setCreditCheckMessage('');
@@ -1956,7 +1936,6 @@ function CreateModal({
                 taxName: item.taxName,
               })),
               notes: get('notes') || undefined,
-              ...(view === 'invoices' ? { creditLimitOverride: approveCredit, creditLimitOverrideReason: approvalReason.trim() || undefined } : {}),
             }, intent);
           else if (view === 'credit-notes')
             submit({
@@ -1977,7 +1956,11 @@ function CreateModal({
             });
         }}
       >
-        {creditCheckMessage && <p className="form-error full" role="alert">{creditCheckMessage}</p>}
+        {(creditCheckMessage || error) && (
+          <p ref={saveErrorRef} className="form-error full" role="alert" tabIndex={-1}>
+            {creditCheckMessage || error}
+          </p>
+        )}
         {view === 'customers' ? (
           <>
             <label>
@@ -2017,6 +2000,11 @@ function CreateModal({
                 <option value="CASH_ONLY">Cash-only — no credit facility</option>
                 <option value="CREDIT">Approved credit facility</option>
               </select>
+              {canEditCreditLimit && creditFacility === 'CASH_ONLY' && (
+                <small className="credit-limit-edit-hint">
+                  Select “Approved credit facility” to enable the limit field. A reason is required when saving the change.
+                </small>
+              )}
             </label>
             <label>
               Approved credit limit ({getDefaultCurrency()})
@@ -2186,13 +2174,24 @@ function CreateModal({
             </label>
             {view === 'invoices' && creditStatus && (() => {
               const shipping = Number(shippingPreview || 0);
-              const exceeds = Number(creditStatus.outstandingBalance) + quotationTotal + shipping > Number(creditStatus.creditLimit);
-              return <div className={(exceeds ? 'banking-alert' : 'field-hint') + ' full'} role={exceeds ? 'alert' : 'status'}>
-                Outstanding {cash(creditStatus.outstandingBalance, creditStatus.currency)} · available {cash(creditStatus.availableCredit, creditStatus.currency)}. {exceeds ? 'This invoice would exceed the approved credit limit.' : creditStatus.nearLimit ? 'Customer is approaching the approved credit limit.' : ''}
-                {exceeds && canApproveCredit && <div><label><input type="checkbox" checked={approveCredit} onChange={(event) => setApproveCredit(event.target.checked)} /> Approve this credit exception</label>{approveCredit && <input aria-label="Credit exception approval reason" required maxLength={1000} value={approvalReason} onChange={(event) => setApprovalReason(event.target.value)} placeholder="Approval reason" />}</div>}
+              const limit = Number(creditStatus.creditLimit);
+              const outstanding = Number(creditStatus.outstandingBalance);
+              const invoiceAmount = quotationTotal + shipping;
+              const projectedOutstanding = outstanding + invoiceAmount;
+              const exceeds = projectedOutstanding > limit;
+              const overLimitBy = Math.max(0, projectedOutstanding - limit);
+              return <div className="field-hint full invoice-credit-summary" role="status">
+                <strong>Customer credit limit (informational)</strong>
+                <span>Approved limit: {cash(String(limit), creditStatus.currency)}</span>
+                <span>Current outstanding: {cash(String(outstanding), creditStatus.currency)}</span>
+                <span>This invoice including shipping: {cash(String(invoiceAmount), creditStatus.currency)}</span>
+                <span>Projected outstanding after invoice: {cash(String(projectedOutstanding), creditStatus.currency)}</span>
+                {exceeds
+                  ? <span>Projected exposure is {cash(String(overLimitBy), creditStatus.currency)} above this limit. This does not prevent sending the invoice; the limit applies to credit transactions.</span>
+                  : <span>Available credit after this invoice: {cash(String(Math.max(0, limit - projectedOutstanding)), creditStatus.currency)}.</span>}
               </div>;
             })()}
-            {view === 'invoices' && creditStatusError && <p className="field-hint full">Credit balance could not be verified. Sending will still be checked securely by the server.</p>}
+            {view === 'invoices' && creditStatusError && <p className="field-hint full">Customer credit balance could not be verified. This does not block invoice delivery.</p>}
             {document && (
               <>
                 {view === 'quotations' && (
@@ -2505,7 +2504,6 @@ function CreateModal({
             )}
           </>
         )}
-        {error && <p className="form-error full">{error}</p>}
       </form>
     </Modal>
   );

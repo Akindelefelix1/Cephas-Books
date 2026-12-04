@@ -160,8 +160,8 @@ export const salesApi = {
   nextInvoiceNumber: () => authorizedRequest<{ number: string }>('/invoices/next-number'),
   createInvoice: (data: object) =>
     authorizedRequest<Invoice>('/invoices', { method: 'POST', body: JSON.stringify(data) }),
-  sendInvoice: (id: string, approval?: { creditLimitOverride?: boolean; creditLimitOverrideReason?: string }) =>
-    authorizedRequest<{ sent: true }>(`/invoices/${id}/send`, { method: 'POST', body: JSON.stringify(approval ?? {}) }),
+  sendInvoice: (id: string) =>
+    authorizedRequest<{ sent: true }>(`/invoices/${id}/send`, { method: 'POST', body: '{}' }),
   voidInvoice: (id: string, reason: string) =>
     authorizedRequest<{ voided: true }>(`/invoices/${id}/void`, { method: 'POST', body: JSON.stringify({ reason }) }),
   quotations: (filters: Record<string, string>) =>

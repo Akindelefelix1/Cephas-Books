@@ -270,9 +270,12 @@
 }
 .modal__body {
   min-height: 0;
+  min-width: 0;
   flex: 1 1 auto;
   padding: 4px 22px 24px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: #fff;
 }
 .modal__footer {
   flex: 0 0 auto;
@@ -281,6 +284,22 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+.invoice-send-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  color: #1233cc;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.invoice-send-spinner {
+  flex: 0 0 auto;
+  animation: invoice-send-spin 0.85s linear infinite;
+}
+@keyframes invoice-send-spin {
+  to { transform: rotate(360deg); }
 }
 @keyframes modal-backdrop-in {
   from {
@@ -425,7 +444,7 @@
 }
 .invoice-line-editor__row {
   display: grid;
-  grid-template-columns: minmax(120px, 1.35fr) minmax(95px, 1.2fr) minmax(120px, 1.5fr) minmax(60px, .65fr) minmax(75px, .8fr) minmax(105px, 1.05fr) repeat(3, minmax(85px, .9fr)) 32px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 9px;
   align-items: end;
   margin-top: 9px;
@@ -435,6 +454,7 @@
 }
 .invoice-line-editor__row label {
   display: grid;
+  min-width: 0;
   gap: 5px;
   color: #4e586c;
   font-size: 0.63rem;
@@ -442,6 +462,13 @@
 }
 .invoice-line-editor__row input {
   min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.invoice-line-editor__row select {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
 .invoice-line-editor__row .icon-button {
   width: 32px;
@@ -2742,6 +2769,22 @@
   margin-bottom: 20px;
   padding: 13px 16px;
 }
+.invoice-credit-summary {
+  display: grid;
+  align-items: start;
+  justify-content: stretch;
+  gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.invoice-credit-summary > span {
+  display: block;
+  line-height: 1.45;
+}
+.invoice-credit-summary > strong {
+  margin-bottom: 2px;
+  color: #812018;
+}
 .banking-alert button {
   background: transparent;
   border: 0;
@@ -3347,6 +3390,13 @@
   border: 1px solid #e1e6ee;
   border-radius: 12px;
   background: #f8faff;
+}
+.credit-limit-edit-hint {
+  display: block;
+  margin-top: 5px;
+  color: #667085;
+  font-size: 0.68rem;
+  line-height: 1.45;
 }
 .customer-credit-panel > div { display: grid; gap: 5px; min-width: 0; }
 .customer-credit-panel small { color: #687286; font-size: .72rem; }
