@@ -16,7 +16,7 @@ audit all the today's implementation for any gap, error or inconistency with the
 
 ## Run the complete local stack with Docker Desktop
 
-1. Start Docker Desktop.
+1. Start Docker Desktop.e
 2. From this repository, run:
 
    ```powershell

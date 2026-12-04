@@ -74,10 +74,14 @@ export function daysBetweenBusinessDates(earlier: string, later = getBusinessTod
 
 export function formatBusinessDate(value: string | Date, locale = 'en-NG') {
   const raw = value instanceof Date ? value.toISOString() : value;
-  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw) || /^\d{4}-\d{2}-\d{2}T00:00:00(?:\.000)?Z$/.test(raw);
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  const utcDateOnlyTimestamp = /^\d{4}-\d{2}-\d{2}T00:00:00(?:\.000)?Z$/.test(raw);
   const date = new Date(dateOnly ? `${raw}T00:00:00.000Z` : raw);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat(locale, { timeZone: dateOnly ? 'UTC' : getReportingTimeZone(), dateStyle: 'medium' }).format(date);
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: dateOnly || utcDateOnlyTimestamp ? 'UTC' : getReportingTimeZone(),
+    dateStyle: 'medium',
+  }).format(date);
 }
 
 export function formatBusinessDateTime(value: string | Date, locale = 'en-NG') {
