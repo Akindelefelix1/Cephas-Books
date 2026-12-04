@@ -182,7 +182,7 @@ export function SalesReceipt({
         <div className="invoice-paper__content">
           <header className="invoice-paper__header">
             <div className="invoice-paper__brand">
-              <div className="invoice-paper__logo">
+              <div className={`invoice-paper__logo ${sale.receipt?.logoUrl ? 'invoice-paper__logo--image' : ''}`}>
                 {sale.receipt?.logoUrl ? <img src={sale.receipt.logoUrl} alt="" /> : initials}
               </div>
               <strong>{name}</strong>

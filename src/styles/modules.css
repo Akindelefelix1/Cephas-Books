@@ -1055,6 +1055,27 @@
   height: 100%;
   object-fit: contain;
 }
+.sales-receipt-paper .invoice-paper__logo--image {
+  display: flex;
+  width: 96px;
+  height: 64px;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: flex-start;
+  overflow: hidden;
+  border-radius: 0;
+  background: transparent;
+}
+.sales-receipt-paper .invoice-paper__logo--image img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
 .sales-receipt-paper__table {
   width: 100%;
   overflow-x: auto;
