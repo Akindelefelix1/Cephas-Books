@@ -1485,3 +1485,36 @@
 .due-push-toggle { flex: 0 0 auto; }
 .due-push-unavailable { color: var(--text-muted, #667085); }
 .offline-data-notice { margin: 14px 0; padding: 11px 14px; border: 1px solid #d6e4ff; border-radius: 10px; background: #f5f8ff; color: #344054; font-size: 0.875rem; line-height: 1.45; }
+.sales-activity {
+  position: fixed;
+  z-index: 1400;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: max(12px, env(safe-area-inset-right, 0px) + 12px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 12px 16px;
+  border: 1px solid var(--color-border, #dce1eb);
+  border-radius: 12px;
+  background: var(--color-surface, #fff);
+  color: var(--color-text, #202637);
+  box-shadow: 0 8px 28px #17233a26;
+  font-weight: 600;
+}
+.sales-activity__spinner {
+  flex: 0 0 auto;
+  color: var(--color-primary, #1233cc);
+  animation: sales-activity-spin 0.9s linear infinite;
+}
+@keyframes sales-activity-spin {
+  to { transform: rotate(360deg); }
+}
+@media (max-width: 600px) {
+  .sales-activity {
+    left: max(12px, env(safe-area-inset-left, 0px) + 12px);
+    right: max(12px, env(safe-area-inset-right, 0px) + 12px);
+    max-width: none;
+    font-size: 14px;
+  }
+}

@@ -45,6 +45,7 @@ export interface Line {
 }
 export interface Invoice {
   id: string;
+  createdById?: string;
   number: string;
   status: string;
   currency: string;

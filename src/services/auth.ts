@@ -200,6 +200,21 @@ export function getAuthCacheIdentity(): string {
   return cacheIdentity;
 }
 
+export function getAuthUserId(): string | null {
+  const accessToken = getAuthTokens()?.accessToken;
+  if (!accessToken) return null;
+  try {
+    const payload = accessToken.split('.')[1];
+    if (!payload) return null;
+    const normalized = payload.replaceAll('-', '+').replaceAll('_', '/');
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
+    const claims = JSON.parse(atob(padded)) as Record<string, unknown>;
+    return typeof claims.sub === 'string' && claims.sub ? claims.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function logoutSession(): Promise<void> {
   if (!navigator.onLine || localStorage.getItem('cephas:offline-active') === 'true') {
     clearAuthTokens();

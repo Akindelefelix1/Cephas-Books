@@ -16,6 +16,7 @@ import {
 } from '@/services/sales';
 import { confirmAction, downloadText } from '@/utils/actions';
 import { getDefaultCurrency } from '@/utils/currency';
+import { getAuthUserId } from '@/services/auth';
 import { getOfflineQueue, isWorkingOffline } from '@/services/offline';
 import { PaymentTermsField } from '@/components/ui/PaymentTermsField';
 import { InvoicePaymentTermsField } from '@/components/ui/InvoicePaymentTermsField';
@@ -165,6 +166,7 @@ export function SalesIncomePage({
     [queuedQuotationSends, setQueuedQuotationSends] = useState<Set<string>>(() => queuedQuotationSendIds()),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
+    [activity, setActivity] = useState(''),
     [error, setError] = useState(''),
     [modal, setModal] = useState(false),
     [selected, setSelected] = useState<Customer | null>(null),
@@ -324,6 +326,10 @@ export function SalesIncomePage({
   }, [historyCustomer]);
   const run = async (fn: () => Promise<unknown>, message: string) => {
     setBusy(true);
+    setActivity(message.includes('emailed') ? 'Sending invoice and statement…'
+      : message.toLowerCase().includes('void') ? 'Voiding record…'
+      : message.toLowerCase().includes('saved') ? 'Saving changes…'
+      : `Processing ${title[view].toLowerCase()} action…`);
     setError('');
     try {
       const result = await fn();
@@ -346,10 +352,14 @@ export function SalesIncomePage({
       } else confirmAction(message);
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to save record');
+      const message = e instanceof Error ? e.message : 'Unable to save record';
+      setError(message.toLowerCase().includes('you cannot approve a transaction you created')
+        ? 'A different authorized approver must approve this transaction because you created it.'
+        : message);
       return false;
     } finally {
       setBusy(false);
+      setActivity('');
     }
   };
   const requestInvoiceSend = async (invoice: Invoice) => {
@@ -358,14 +368,22 @@ export function SalesIncomePage({
       return;
     }
     try {
+      setActivity('Checking customer credit…');
       const status = await salesApi.customerCreditStatus(invoice.customerId);
       const balance = Math.max(0, Number(invoice.total) - Number(invoice.paidAmount) - Number(invoice.creditedAmount));
       if (Number(status.outstandingBalance) + balance > Number(status.creditLimit)) {
         if (!canApproveCredit) { setError('This invoice exceeds the customer credit limit and requires an authorized approver.'); return; }
+        const currentUserId = getAuthUserId();
+        if (currentUserId && invoice.createdById === currentUserId) {
+          setError('This invoice exceeds the customer credit limit. A different authorized approver must send it because you created it.');
+          return;
+        }
         setCreditApprovalReason(''); setCreditApprovalInvoice(invoice); return;
       }
+      setActivity('');
       await run(() => salesApi.sendInvoice(invoice.id), 'Invoice and statement emailed to customer');
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to verify customer credit'); }
+    finally { setActivity(''); }
   };
   const requestInvoiceVoid = (invoice: Invoice) => {
     setVoidReason('');
@@ -436,6 +454,12 @@ export function SalesIncomePage({
   };
   return (
     <>
+      {activity && (
+        <div className="sales-activity" role="status" aria-live="polite">
+          <LoaderCircle className="sales-activity__spinner" size={18} aria-hidden="true" />
+          <span>{activity}</span>
+        </div>
+      )}
       <div className="page-header">
         <div>
           <h1>{title[view]}</h1>
