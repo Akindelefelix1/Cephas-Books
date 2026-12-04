@@ -31,6 +31,10 @@ type Row = Customer | Quotation | Invoice | Payment | CreditNote;
 const cash = (v: string, c = getDefaultCurrency()) =>
   new Intl.NumberFormat('en-NG', { style: 'currency', currency: c }).format(Number(v));
 const day = (v: string) => formatBusinessDate(v);
+const randomInvoiceNumber = () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return `INV-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+};
 const todayIso = () => {
   const date = new Date();
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
@@ -1521,7 +1525,31 @@ function printInvoice(invoice: Invoice) {
   const subtotal =
     invoice.items?.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitPrice), 0) ??
     Number(invoice.subtotal);
-  const fallback = `<article class="invoice-paper"><div class="invoice-paper__accent"></div><div class="invoice-paper__content"><header class="invoice-paper__header"><div class="invoice-paper__brand"><div class="invoice-paper__logo">${companyLogo}</div><strong>${safe(company)}</strong><span>Professional accounting made simple</span></div><h1>Invoice</h1></header><section class="invoice-paper__parties"><div><b>Bill to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.customer.companyName || invoice.customer.email || 'Valued customer')}</span><span>${safe(invoice.customer.billingAddress)}</span></div><div><b>Ship to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.shippingAddress || invoice.customer.billingAddress || invoice.customer.email || 'As agreed')}</span></div><div class="invoice-paper__details"><b>Details</b><span>Invoice # <strong>${safe(invoice.number)}</strong></span><span>Invoice date <strong>${safe(day(invoice.issueDate))}</strong></span><span>Terms <strong>${safe(terms)}</strong></span><span>Due date <strong>${safe(day(invoice.dueDate))}</strong></span></div></section><table><thead><tr><th>Product/service</th><th>Description</th><th>Quantity/hrs</th><th>Rate</th><th>Tax</th><th>Tax amount</th><th>Line total</th></tr></thead><tbody>${(invoice.items || []).map((item) => { const base = Number(item.quantity) * Number(item.unitPrice); const tax = Number(item.taxAmount ?? Math.max(Number(item.lineTotal || base) - base, 0)); return `<tr><td>${safe(item.name)}</td><td>${safe(item.description)}</td><td>${safe(item.quantity)}</td><td>${safe(cash(String(item.unitPrice), invoice.currency))}</td><td>${safe(`${item.taxName || 'Tax'}${Number(item.taxRate || 0) ? ` (${Number(item.taxRate)}%)` : ''}`)}</td><td>${safe(cash(String(tax), invoice.currency))}</td><td>${safe(cash(String(base), invoice.currency))}</td></tr>`; }).join('')}</tbody></table><footer class="invoice-paper__footer"><div class="invoice-paper__message"><b>Customer message</b><strong>Hello!</strong><p>${safe(invoice.notes || `Thank you for your business. Please remit this invoice by ${day(invoice.dueDate)}.`)}</p></div><div class="invoice-paper__totals"><span>Subtotal <b>${safe(cash(String(subtotal), invoice.currency))}</b></span><span>Sales tax <b>${safe(cash(invoice.taxTotal, invoice.currency))}</b></span><span>Shipping <b>${safe(cash(invoice.shippingAmount || '0', invoice.currency))}</b></span><strong>Total <b>${safe(cash(invoice.total, invoice.currency))}</strong></div></footer><div class="invoice-paper__bottom-line"></div></div></article>`;
+  const paymentHistory = [
+    ...(invoice.payments ?? []).map((payment) => ({
+      date: payment.paymentDate,
+      reference: payment.reference,
+      method: payment.method,
+      amount: payment.amount,
+    })),
+    ...queuedCustomerPayments()
+      .filter((payment) => payment.invoiceId === invoice.id)
+      .map((payment) => ({
+        date: payment.paymentDate,
+        reference: `${payment.reference} · Pending sync`,
+        method: payment.method,
+        amount: String(payment.amount),
+      })),
+  ];
+  const paymentHistoryHtml = paymentHistory.length
+    ? paymentHistory
+        .map(
+          (payment) =>
+            `<tr><td>${safe(day(payment.date))}</td><td>${safe(payment.reference)}</td><td>${safe(payment.method)}</td><td>${safe(cash(payment.amount, invoice.currency))}</td></tr>`,
+        )
+        .join('')
+    : '<tr><td colspan="4">No payments recorded for this invoice.</td></tr>';
+  const fallback = `<article class="invoice-paper"><div class="invoice-paper__accent"></div><div class="invoice-paper__content"><header class="invoice-paper__header"><div class="invoice-paper__brand"><div class="invoice-paper__logo">${companyLogo}</div><strong>${safe(company)}</strong><span>Professional accounting made simple</span></div><h1>Invoice</h1></header><section class="invoice-paper__parties"><div><b>Bill to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.customer.companyName || invoice.customer.email || 'Valued customer')}</span><span>${safe(invoice.customer.billingAddress)}</span></div><div><b>Ship to</b><strong>${safe(invoice.customer.displayName)}</strong><span>${safe(invoice.shippingAddress || invoice.customer.billingAddress || invoice.customer.email || 'As agreed')}</span></div><div class="invoice-paper__details"><b>Details</b><span>Invoice # <strong>${safe(invoice.number)}</strong></span><span>Invoice date <strong>${safe(day(invoice.issueDate))}</strong></span><span>Terms <strong>${safe(terms)}</strong></span><span>Due date <strong>${safe(day(invoice.dueDate))}</strong></span></div></section><table><thead><tr><th>Product/service</th><th>Description</th><th>Quantity/hrs</th><th>Rate</th><th>Tax</th><th>Tax amount</th><th>Line total</th></tr></thead><tbody>${(invoice.items || []).map((item) => { const base = Number(item.quantity) * Number(item.unitPrice); const tax = Number(item.taxAmount ?? Math.max(Number(item.lineTotal || base) - base, 0)); return `<tr><td>${safe(item.name)}</td><td>${safe(item.description)}</td><td>${safe(item.quantity)}</td><td>${safe(cash(String(item.unitPrice), invoice.currency))}</td><td>${safe(`${item.taxName || 'Tax'}${Number(item.taxRate || 0) ? ` (${Number(item.taxRate)}%)` : ''}`)}</td><td>${safe(cash(String(tax), invoice.currency))}</td><td>${safe(cash(String(base), invoice.currency))}</td></tr>`; }).join('')}</tbody></table><footer class="invoice-paper__footer"><div class="invoice-paper__message"><b>Customer message</b><strong>Hello!</strong><p>${safe(invoice.notes || `Thank you for your business. Please remit this invoice by ${day(invoice.dueDate)}.`)}</p></div><div class="invoice-paper__totals"><span>Subtotal <b>${safe(cash(String(subtotal), invoice.currency))}</b></span><span>Sales tax <b>${safe(cash(invoice.taxTotal, invoice.currency))}</b></span><span>Shipping <b>${safe(cash(invoice.shippingAmount || '0', invoice.currency))}</b></span><strong>Total <b>${safe(cash(invoice.total, invoice.currency))}</strong></div></footer><section class="invoice-payment-history"><h2>Payment history</h2><table><thead><tr><th>Date</th><th>Reference</th><th>Method</th><th>Amount</th></tr></thead><tbody>${paymentHistoryHtml}</tbody></table><p>Outstanding balance <strong>${safe(cash(String(invoiceOutstanding(invoice, true)), invoice.currency))}</strong></p></section><div class="invoice-paper__bottom-line"></div></div></article>`;
   popup.document.write(
     `<html><head><title>Invoice ${invoice.number}</title><style>${invoicePrintCss}</style></head><body>${source?.outerHTML || fallback}<script>window.onload=()=>window.print()</script></body></html>`,
   );
@@ -1595,7 +1623,7 @@ function CreateModal({
       saveErrorRef.current?.focus({ preventScroll: true });
     });
   }, [open, error, creditCheckMessage]);
-  const [invoiceNumber, setInvoiceNumber] = useState('Generating…');
+  const [invoiceNumber, setInvoiceNumber] = useState(randomInvoiceNumber);
   useEffect(() => {
     if (!open) return;
     setLineItems([{ name: '', description: '', quantity: '', unitPrice: '', taxRateId: '', taxRateVersion: '', taxRate: '0', taxName: 'No tax' }]);
@@ -1703,11 +1731,15 @@ function CreateModal({
   }, [open, view, customerSelect]);
   useEffect(() => {
     if (!open || !document) return;
+    if (view === 'invoices') setInvoiceNumber(randomInvoiceNumber());
+    if (view === 'invoices' && isWorkingOffline()) {
+      return;
+    }
     const request =
       view === 'invoices' ? salesApi.nextInvoiceNumber() : salesApi.nextQuotationNumber();
     void request
       .then(({ number }) => setInvoiceNumber(number))
-      .catch(() => setInvoiceNumber('Available after saving'));
+      .catch(() => setInvoiceNumber(view === 'invoices' ? randomInvoiceNumber() : 'Available after saving'));
   }, [document, open, view]);
   const updateLine = (
     index: number,
@@ -1914,6 +1946,7 @@ function CreateModal({
           } else if (document)
             submit({
               customerId: get('customerId'),
+              ...(view === 'invoices' ? { number: get('number') } : {}),
               ...(view === 'invoices' && get('projectId') ? { projectId: get('projectId') } : {}),
               currency: getDefaultCurrency(),
               issueDate: get('issueDate'),
