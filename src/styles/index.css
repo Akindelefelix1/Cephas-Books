@@ -88,6 +88,12 @@ p {
   height: 34px;
   fill: var(--color-primary);
 }
+.logo__image {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  object-fit: contain;
+}
 .logo__mark path:last-child {
   fill: var(--color-accent);
 }

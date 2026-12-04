@@ -67,7 +67,7 @@ export interface Invoice {
   items?: Line[];
   payments?: CustomerStatementPayment[];
   creditNotes?: CustomerStatementCredit[];
-  organization?: { name: string; countryCode: string };
+  organization?: { name: string; countryCode: string; logoUrl?: string };
 }
 export interface Quotation {
   id: string;

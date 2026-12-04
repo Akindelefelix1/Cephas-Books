@@ -332,6 +332,8 @@ export function OrganizationSettingsPage({
       ];
   const integrations = arrayValue<Integration>(objectValue(settings.integrations).items);
   const security = objectValue(settings.security) as Security;
+  const profile = objectValue(settings.profile);
+  const organizationLogo = typeof profile.logoUrl === 'string' ? profile.logoUrl : '';
   const preferences = objectValue(settings.preferences);
   const fiscalYearStart = getFiscalYearStartMonth();
   const reportingTimeZone = getReportingTimeZone();
@@ -373,6 +375,55 @@ export function OrganizationSettingsPage({
             <h2>Organisation profile</h2>
             <p>These details drive documents, reports, and regional defaults.</p>
           </header>
+          <div className="company-logo-upload">
+            <span>{organizationLogo ? <img src={organizationLogo} alt="Company logo preview" /> : admin.organization.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span>
+            <div>
+              <strong>Company logo</strong>
+              <p>Shown in the app navigation, invoices, and sales receipts. PNG, JPEG, or WebP up to 10MB.</p>
+              {canManage && <label className="button button--secondary company-logo-upload__button">
+                Upload logo
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={busy}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = '';
+                    if (!file) return;
+                    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                      setError('Choose a PNG, JPEG, or WebP image.');
+                      return;
+                    }
+                    if (file.size > 10000 * 1024) {
+                      setError('The company logo must be 10MB or smaller.');
+                      return;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result !== 'string') return;
+                      void run(
+                        () => organizationApi.updateSection('profile', { ...profile, logoUrl: reader.result }),
+                        'Company logo saved',
+                      ).then((saved) => {
+                        if (saved) window.dispatchEvent(new Event('cephas:organization-logo-updated'));
+                      });
+                    };
+                    reader.onerror = () => setError('The selected logo could not be read.');
+                    reader.readAsDataURL(file);
+                  }}
+                  className="company-logo-upload__input"
+                />
+              </label>}
+              {canManage && organizationLogo && <button type="button" disabled={busy} onClick={() => {
+                void run(() => {
+                  const { logoUrl: _logoUrl, ...profileWithoutLogo } = profile;
+                  return organizationApi.updateSection('profile', profileWithoutLogo);
+                }, 'Company logo removed').then((saved) => {
+                  if (saved) window.dispatchEvent(new Event('cephas:organization-logo-updated'));
+                });
+              }}>Remove logo</button>}
+            </div>
+          </div>
           <div className="form-grid">
             <label>
               Business name

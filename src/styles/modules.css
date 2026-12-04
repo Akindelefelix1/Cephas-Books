@@ -1731,6 +1731,11 @@
   font-size: 1.05rem;
   font-weight: 800;
 }
+.invoice-paper__logo img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
 .invoice-paper__brand > strong {
   font-size: 0.8rem;
 }

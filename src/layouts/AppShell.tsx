@@ -21,6 +21,7 @@ import { can, canAccessRoute } from '@/utils/permissions';
 import { getQueuedPosSales } from '@/services/pos';
 import { isWorkingOffline } from '@/services/offline';
 import { workflowApi } from '@/services/workflow';
+import { organizationApi } from '@/services/organization';
 
 interface AppShellProps extends PropsWithChildren {
   active: string;
@@ -43,6 +44,7 @@ export function AppShell({ active, onNavigate, onQuickCreate, identity, children
   const [online, setOnline] = useState(!isWorkingOffline());
   const [queuedSales, setQueuedSales] = useState(() => getQueuedPosSales().length);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [organizationLogo, setOrganizationLogo] = useState('');
   const notificationAccess =
     can(identity, 'dashboard.view') ||
     can(identity, 'sales.view') ||
@@ -54,6 +56,24 @@ export function AppShell({ active, onNavigate, onQuickCreate, identity, children
     'accounting.manage',
     'banking.manage',
   ].some((permission) => can(identity, permission));
+  useEffect(() => {
+    let active = true;
+    const refreshLogo = () => void organizationApi.admin().then(({ settings }) => {
+        const profile = settings.profile;
+        const logoUrl = profile && typeof profile === 'object'
+          ? (profile as Record<string, unknown>).logoUrl
+          : undefined;
+        if (active) setOrganizationLogo(typeof logoUrl === 'string' ? logoUrl : '');
+      }).catch(() => undefined);
+    refreshLogo();
+    window.addEventListener('cephas:organization-logo-updated', refreshLogo);
+    window.addEventListener('storage', refreshLogo);
+    return () => {
+      active = false;
+      window.removeEventListener('cephas:organization-logo-updated', refreshLogo);
+      window.removeEventListener('storage', refreshLogo);
+    };
+  }, []);
   useEffect(() => {
     if (!notificationAccess) return;
     let active = true;
@@ -182,7 +202,7 @@ export function AppShell({ active, onNavigate, onQuickCreate, identity, children
         }}
       >
         <div className="sidebar__brand">
-          <Logo />
+          <Logo imageUrl={organizationLogo || undefined} />
           <button
             type="button"
             className="icon-button sidebar-collapse-button"
